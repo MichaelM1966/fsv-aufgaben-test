@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.versuch1.outputs.page_url || steps.versuch2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,5 +31,12 @@ jobs:
         with:
           path: seite
           retention-days: 1
-      - id: deploy
+      - id: versuch1
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      # GitHub findet die eben hochgeladene Seite manchmal nicht sofort. Dann kurz warten und noch einmal.
+      - if: steps.versuch1.outcome == 'failure'
+        run: sleep 20
+      - id: versuch2
+        if: steps.versuch1.outcome == 'failure'
         uses: actions/deploy-pages@v5
