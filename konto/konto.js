@@ -3,7 +3,7 @@
 const EINTRAG = {
   clientId: '571ba8e4-a5b2-4370-84dd-b7231ebbc30e',
   mandant: '2c0a42be-d94b-4253-9743-d5a6f4443e68',
-  liste: 'https://graph.microsoft.com/v1.0/sites/fsvzoebingen-my.sharepoint.com,f90dbc2d-e222-4dd0-8f22-18db6074d8f9,21cfb442-d870-4e57-9974-721df72a7c46/lists/a79739fe-417b-44d4-8213-91d2056ccb33',
+  liste: 'https://graph.microsoft.com/v1.0/sites/fsvzoebingen.sharepoint.com,54b6090b-0efe-402e-9fbd-597e4fbb75d5,5102a63d-0c83-4ad2-84fc-7726cc812787/lists/4baf60f5-dbda-4fcc-9688-c7c13c7f0e4d',
 };
 const RECHTE = ['https://graph.microsoft.com/Lists.SelectedOperations.Selected'];
 const $ = id => document.getElementById(id);
