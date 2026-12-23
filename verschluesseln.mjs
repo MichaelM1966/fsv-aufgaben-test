@@ -7,8 +7,11 @@ import { join } from 'node:path';
 const ziel = process.argv[2];
 const nachricht = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8')).client_payload ?? {};
 const liste = v => typeof v === 'string' ? JSON.parse(v) : v;
+// Der Flow schickt die Spalten so, wie sie in der Liste intern heißen.
+const punkt = p => 'field_2' in p ? { id: p.field_2, typ: p.field_1, was: p.Title, wer: p.field_3, status: p.field_4, bis: p.field_6, seit: p.field_7, kommentar: p.field_9 } : p;
+const mitglied = m => 'Kennung' in m ? { name: m.Title, id: m.Kennung, schluessel: m.Schluessel, meldecode: m.Meldecode } : m;
 let punkte, mitglieder, formular;
-try { punkte = liste(nachricht.punkte); mitglieder = liste(nachricht.mitglieder); formular = liste(nachricht.formular) ?? null; }
+try { punkte = liste(nachricht.punkte)?.map(punkt); mitglieder = liste(nachricht.mitglieder)?.map(mitglied); formular = liste(nachricht.formular) ?? null; }
 catch { throw Error('Die Nachricht vom Flow ist nicht lesbar.'); }
 if (!ziel || !Array.isArray(punkte) || !punkte.length || !Array.isArray(mitglieder) || !mitglieder.length) throw Error('Eingaben fehlen, die Seite bleibt unverändert.');
 
