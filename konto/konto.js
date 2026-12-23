@@ -1,0 +1,158 @@
+// Anmeldung mit dem Vereinskonto, danach liest und schreibt die Seite direkt in der Liste.
+// Die Kennungen hier sind nicht geheim: Ohne Anmeldung und Rechte an der Liste geben sie nichts frei.
+const EINTRAG = {
+  clientId: '571ba8e4-a5b2-4370-84dd-b7231ebbc30e',
+  mandant: '2c0a42be-d94b-4253-9743-d5a6f4443e68',
+  liste: 'https://graph.microsoft.com/v1.0/sites/fsvzoebingen-my.sharepoint.com,f90dbc2d-e222-4dd0-8f22-18db6074d8f9,21cfb442-d870-4e57-9974-721df72a7c46/lists/a79739fe-417b-44d4-8213-91d2056ccb33',
+};
+const RECHTE = ['https://graph.microsoft.com/Lists.SelectedOperations.Selected'];
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const knopf = (text, cls, tun) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = tun; return b; };
+const inBerlin = d => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(d); // JJJJ-MM-TT
+const tag = v => !v ? '' : /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : inBerlin(new Date(v));
+const datum = s => s.slice(8, 10) + '.' + s.slice(5, 7) + '.' + s.slice(0, 4);
+const speicher = { lies: k => { try { return localStorage.getItem(k); } catch { return null; } }, setze: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+const STATUS = { 'Erledigt': 'erledigt', 'Bin dran': 'in Arbeit' }; // „Brauche Hilfe“ lässt den Status, wie er ist
+let msalApp, konto, punkte = [], geladen = null, tab = 'meine';
+const meldungen = new Map(); // je Aufgabe: was die Seite gerade dazu anzeigt
+
+class Fehler extends Error { constructor(status) { super('Status ' + status); this.status = status; } }
+
+async function token() {
+  try {
+    // Ohne verstecktes Fenster, denn das sperren viele Handy-Browser.
+    const r = await msalApp.acquireTokenSilent({ scopes: RECHTE, account: konto, cacheLookupPolicy: msal.CacheLookupPolicy.AccessTokenAndRefreshToken });
+    return r.accessToken;
+  } catch (e) {
+    if (e instanceof msal.InteractionRequiredAuthError || e.errorCode === 'no_tokens_found') {
+      await msalApp.acquireTokenRedirect({ scopes: RECHTE, account: konto });
+      return new Promise(() => {}); // die Seite wechselt gerade zur Anmeldung
+    }
+    throw e;
+  }
+}
+
+async function graph(url, optionen = {}) {
+  const r = await fetch(url, { ...optionen, cache: 'no-store', headers: { ...optionen.headers, Authorization: 'Bearer ' + await token() } });
+  if (!r.ok) throw new Fehler(r.status);
+  return r.status === 204 ? null : r.json();
+}
+
+const punkt = i => { const f = i.fields; return { nr: i.id, etag: i.eTag, id: f.field_2, typ: f.field_1, was: f.Title ?? '', wer: f.field_3 ?? '', status: f.field_4 || 'offen', bis: tag(f.field_6), seit: tag(f.field_7), kommentar: f.field_9 ?? '' }; };
+const FELDER = '$expand=fields($select=Title,field_1,field_2,field_3,field_4,field_6,field_7,field_9)';
+
+async function laden() {
+  let url = `${EINTRAG.liste}/items?${FELDER}&$top=500`;
+  const alle = [];
+  while (url) { const r = await graph(url); alle.push(...r.value.map(punkt)); url = r['@odata.nextLink']; }
+  punkte = alle; geladen = new Date(); zeichne();
+}
+
+const schreibe = (p, felder) => graph(`${EINTRAG.liste}/items/${p.nr}/fields`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'If-Match': p.etag }, body: JSON.stringify(felder) });
+
+async function melde(nr, was, notiz = '') {
+  meldungen.set(nr, { art: 'laeuft' }); zeichne();
+  try {
+    const p = punkt(await graph(`${EINTRAG.liste}/items/${nr}?${FELDER}`)); // erst den neuesten Stand holen
+    if (p.wer !== konto.name || ['erledigt', 'storniert'].includes(p.status)) { meldungen.set(nr, { art: 'fehler', text: 'Diese Aufgabe wurde inzwischen geändert. Deine Meldung wurde nicht eingetragen.' }); await laden(); return; }
+    const zeileNeu = `${datum(inBerlin(new Date()))} ${konto.name}: ${was}${notiz ? '. ' + notiz : ''}`;
+    const vorher = { field_4: p.status, field_9: p.kommentar };
+    await schreibe(p, { field_4: STATUS[was] ?? p.status, field_9: p.kommentar ? p.kommentar + '\n' + zeileNeu : zeileNeu });
+    const neu = punkt(await graph(`${EINTRAG.liste}/items/${nr}?${FELDER}`));
+    meldungen.set(nr, { art: 'da', was, vorher, etag: neu.etag, p: neu });
+    punkte = punkte.map(x => x.nr === nr ? neu : x); zeichne();
+  } catch (e) { meldungen.set(nr, { art: 'fehler', text: fehlertext(e), noch: () => melde(nr, was, notiz) }); zeichne(); }
+}
+
+async function zurueck(nr) {
+  const m = meldungen.get(nr);
+  meldungen.set(nr, { art: 'laeuft' }); zeichne();
+  try { await schreibe({ nr, etag: m.etag }, m.vorher); meldungen.delete(nr); await laden(); }
+  catch (e) { meldungen.set(nr, { art: 'fehler', text: e.status === 412 ? 'Die Aufgabe wurde inzwischen geändert und lässt sich hier nicht mehr zurücksetzen.' : fehlertext(e) }); zeichne(); }
+}
+
+function fehlertext(e) {
+  if (e.status === 412 || e.status === 409) return 'Die Aufgabe wurde gerade von jemand anderem geändert. Deine Meldung ist nicht angekommen. Bitte versuche es noch einmal.';
+  if (e.status === 403 || e.status === 404) return 'Dein Konto darf hier nichts eintragen. Deine Meldung ist nicht angekommen. Bitte melde dich bei der Betreuung.';
+  return 'Das hat nicht geklappt. Deine Meldung ist nicht angekommen. Bitte prüfe dein Internet.';
+}
+
+function meldebereich(p) {
+  const m = meldungen.get(p.nr);
+  if (m?.art === 'laeuft') return el('div', 'box', 'Wird eingetragen …');
+  if (m?.art === 'da') { const b = el('div', 'box', `„${m.was}“ ist eingetragen. Danke!`); b.append(knopf('Rückgängig', 'text', () => zurueck(p.nr))); return b; }
+  const d = el('div');
+  if (m?.art === 'fehler') { const b = el('div', 'box', m.text); b.setAttribute('role', 'alert'); if (m.noch) b.append(knopf('Noch einmal versuchen', 'text', m.noch)); d.append(b); }
+  if (m?.art === 'hilfe') {
+    const f = el('div', 'box'), l = el('label', '', 'Wobei brauchst du Hilfe? (freiwillig)'), t = el('textarea');
+    t.rows = 3; t.maxLength = 500; l.append(t); f.append(l);
+    const r = el('div', 'row'); r.append(knopf('Absenden', 'p', () => melde(p.nr, 'Brauche Hilfe', t.value.trim())), knopf('Abbrechen', '', () => { meldungen.delete(p.nr); zeichne(); }));
+    f.append(r); d.append(f); return d;
+  }
+  const r = el('div', 'row');
+  r.append(knopf('Erledigt', 'p', () => melde(p.nr, 'Erledigt')));
+  if (p.status !== 'in Arbeit') r.append(knopf('Bin dran', '', () => melde(p.nr, 'Bin dran')));
+  r.append(knopf('Brauche Hilfe', '', () => { meldungen.set(p.nr, { art: 'hilfe' }); zeichne(); document.querySelector('textarea')?.focus(); }));
+  d.append(r); return d;
+}
+
+function zeile(p, meine) {
+  const li = el('li'); li.append(el('div', 'w', p.was));
+  const m = el('div', 'm');
+  if (!meine) m.append((p.wer || 'noch niemand') + ' · ');
+  if (p.status === 'erledigt') m.append('erledigt');
+  else if (!p.bis) m.append('ohne Datum');
+  else if (p.bis < inBerlin(new Date())) m.append(el('span', 'late', 'Überfällig seit ' + datum(p.bis)));
+  else m.append('Bis ' + datum(p.bis));
+  if (!['offen', 'erledigt'].includes(p.status)) m.append(' · ' + p.status);
+  li.append(m);
+  if (p.kommentar) li.append(el('div', 'm notiz', p.kommentar));
+  if (meine) li.append(meldebereich(p));
+  return li;
+}
+
+function zeichne() {
+  const offen = p => p.typ === 'Aufgabe' && !['erledigt', 'storniert'].includes(p.status);
+  const nachDatum = (a, b) => (a.bis || '9').localeCompare(b.bis || '9');
+  const alle = punkte.filter(offen).sort(nachDatum), meine = alle.filter(p => p.wer === konto.name);
+  // Eben Erledigtes bleibt sichtbar, bis die Seite neu geöffnet wird, damit man es zurücknehmen kann.
+  const gezeigt = punkte.filter(p => p.wer === konto.name && p.typ === 'Aufgabe' && (offen(p) || meldungen.has(p.nr))).sort(nachDatum);
+  $('hi').textContent = 'Hallo ' + konto.name.split(' ')[0];
+  $('sub').textContent = meine.length ? `Du hast ${meine.length} offene ${meine.length === 1 ? 'Aufgabe' : 'Aufgaben'}.` : 'Bei dir ist nichts offen. Danke!';
+  $('nav').replaceChildren(...[['meine', 'Meine'], ['alle', 'Alle'], ['beschluesse', 'Beschlüsse']].map(([k, n]) => { const b = knopf(n, '', () => { tab = k; zeichne(); }); b.setAttribute('aria-pressed', k === tab); return b; }));
+  const ul = el('ul');
+  if (tab === 'beschluesse') for (const b of punkte.filter(p => p.typ === 'Beschluss').sort((a, b) => b.seit.localeCompare(a.seit))) { const li = el('li'); li.append(el('div', 'w', b.was), el('div', 'm', b.seit ? 'vom ' + datum(b.seit) : '')); ul.append(li); }
+  else ul.append(...(tab === 'meine' ? gezeigt : alle).map(p => zeile(p, tab === 'meine')));
+  $('app').replaceChildren(ul, el('p', 'm', 'Stand: ' + geladen.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ' Uhr'));
+}
+
+function hinweis(text, knopfText, tun) {
+  $('sub').textContent = text; $('nav').replaceChildren();
+  const r = el('div', 'row'); if (knopfText) r.append(knopf(knopfText, 'p', tun)); $('app').replaceChildren(r);
+}
+
+const ladeOderSage = () => laden().catch(e => {
+  if (geladen) return; // der alte Stand bleibt mit Uhrzeit stehen
+  hinweis(e.status === 403 || e.status === 404 ? 'Dein Konto hat noch keinen Zugriff auf die Aufgaben. Bitte melde dich bei der Betreuung.' : 'Die Aufgaben konnten nicht geladen werden. Bitte prüfe dein Internet.', 'Noch einmal versuchen', ladeOderSage);
+});
+
+async function start() {
+  // Persönlicher Link: …/konto/#mail=vorname@verein.de trägt nur die Adresse schon ein.
+  const m = /^#mail=([^&]+)$/.exec(location.hash);
+  if (m) { speicher.setze('fsv-mail', decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname); }
+  msalApp = new msal.PublicClientApplication({
+    auth: { clientId: EINTRAG.clientId, authority: 'https://login.microsoftonline.com/' + EINTRAG.mandant, redirectUri: location.origin + location.pathname },
+    cache: { cacheLocation: 'localStorage' },
+  });
+  await msalApp.initialize();
+  const antwort = await msalApp.handleRedirectPromise();
+  const mail = speicher.lies('fsv-mail'), konten = msalApp.getAllAccounts();
+  konto = antwort?.account ?? (mail ? konten.find(k => k.username.toLowerCase() === mail.toLowerCase()) : konten[0]);
+  if (!konto) { hinweis('Bitte melde dich einmal mit deinem Vereinskonto an.', 'Anmelden', () => msalApp.loginRedirect({ scopes: RECHTE, ...(mail ? { loginHint: mail } : {}) })); return; }
+  speicher.setze('fsv-mail', konto.username);
+  await ladeOderSage();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ![...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
+}
+start().catch(() => hinweis('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.', 'Noch einmal versuchen', () => location.reload()));
