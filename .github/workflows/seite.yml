@@ -22,7 +22,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: mkdir seite && cp index.html app.css app.js seite/
+      - run: mkdir seite && cp -r index.html app.css app.js konto seite/
+      # Offizielle Anmeldebibliothek von Microsoft, feste Fassung mit geprüfter Summe
+      - run: |
+          npm pack @azure/msal-browser@5.32.0 --silent
+          tar xzf azure-msal-browser-5.32.0.tgz package/lib/msal-browser.min.js
+          echo "7c49e3efe30a23e50e0ba65398db27f32a06ecb25ef3ddb83fa9c139bc23f143  package/lib/msal-browser.min.js" | sha256sum -c
+          cp package/lib/msal-browser.min.js seite/konto/
       - if: github.event_name == 'repository_dispatch'
         run: node verschluesseln.mjs seite
       - if: github.event_name == 'push'
