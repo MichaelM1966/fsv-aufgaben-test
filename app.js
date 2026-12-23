@@ -15,7 +15,7 @@ function meldeLink(t, meldung) {
   u.searchParams.set(f.feldAufgabe, t.id);
   u.searchParams.set(f.feldMeldung, f.auswahlInAnfuehrung ? `"${meldung}"` : meldung);
   u.searchParams.set(f.feldKennung, daten.kennung);
-  return u.href;
+  return u.href.replace(/\+/g, '%20'); // Forms versteht kein + als Leerzeichen
 }
 
 function zeile(t, meine) {
