@@ -5,6 +5,7 @@ const EINTRAG = {
   mandant: '2c0a42be-d94b-4253-9743-d5a6f4443e68',
   liste: 'https://graph.microsoft.com/v1.0/sites/fsvzoebingen.sharepoint.com,54b6090b-0efe-402e-9fbd-597e4fbb75d5,5102a63d-0c83-4ad2-84fc-7726cc812787/lists/4baf60f5-dbda-4fcc-9688-c7c13c7f0e4d',
 };
+EINTRAG.leitung = 'd9ee9b6b-040d-492b-b4d0-a46f327755f8'; // dieses Konto sieht auf der Startseite den Überblick über alle
 EINTRAG.sitzungen = EINTRAG.liste.replace(/[^/]+$/, '71dac0ce-e499-48f6-85d1-be71a8595e71');
 const RECHTE = ['https://graph.microsoft.com/Lists.SelectedOperations.Selected'];
 const $ = id => document.getElementById(id);
@@ -16,7 +17,7 @@ const datum = s => s.slice(8, 10) + '.' + s.slice(5, 7) + '.' + s.slice(0, 4);
 const speicher = { lies: k => { try { return localStorage.getItem(k); } catch { return null; } }, setze: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
 const STATUS = { 'Erledigt': 'erledigt', 'Bin dran': 'in Arbeit' }; // „Brauche Hilfe“ lässt den Status, wie er ist
-let msalApp, konto, punkte = [], geladen = null, tab = 'meine';
+let msalApp, konto, punkte = [], geladen = null, tab = 'start';
 EINTRAG.geraete = EINTRAG.liste.replace(/[^/]+$/, 'a125cec4-92b3-462f-b63e-fe8d2c27dd89');
 EINTRAG.pushSchluessel = 'BJjcCyU-2fDzktCRZoq64ZlvwB4u9NRTVk6RkZ4X9OuNpbOLUoAfH7qFcyulQ3ntzFZyNmZvueDIsW2VI_JnEEM';
 let sitzungen = null, termin = {}; // sitzungen bleibt null, solange die Seite die Sitzungsliste nicht lesen darf
@@ -173,6 +174,92 @@ function archivknopf(p) {
   return d;
 }
 
+// Neue Aufgaben und Infos. Beide stehen in der Liste „FSV Aufgaben“, Infos aus der App haben eine Nummer mit „I-“.
+let neu = {}, personen = null;
+const istInfo = p => p.typ === 'Info' && /^I-\d+$/.test(p.id ?? '');
+// Wie in melden.mjs: Zählt nur, wenn „Brauche Hilfe“ die letzte Meldung ist.
+const brauchtHilfe = p => (p.kommentar.match(/^\d{2}\.\d{2}\.\d{4} [^:\n]+: (Erledigt|Bin dran|Brauche Hilfe)(?=\.|$)/gm) ?? []).at(-1)?.endsWith('Brauche Hilfe') ?? false;
+const vorbei = p => !!p.bis && p.bis < inBerlin(new Date());
+
+async function holePersonen() {
+  const spalte = (await graph(EINTRAG.liste + '/columns').catch(() => null))?.value?.find(c => c.name === 'field_3');
+  personen = [...new Set([konto.name, ...(spalte?.choice?.choices ?? []), ...punkte.map(p => p.wer).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'de'));
+}
+
+async function neuStart(typ) {
+  neu = { art: 'eingabe', typ, was: '', wer: konto.name, bis: '' };
+  if (typ === 'Aufgabe' && !personen) await holePersonen();
+  zeichne(); document.querySelector('.neu textarea')?.focus();
+}
+
+async function neuSpeichern() {
+  const { typ, wer, bis } = neu, was = neu.was.trim().replace(/\s*\n\s*/g, ' '), heute = inBerlin(new Date()), info = typ === 'Info';
+  const fehlt = !was ? (info ? 'Bitte schreib kurz, worum es geht.' : 'Bitte schreib kurz, was zu tun ist.') : bis && bis < heute ? 'Bitte wähle ein Datum ab heute.' : '';
+  if (fehlt) { neu.fehler = fehlt; zeichne(); return; }
+  const eingabe = { ...neu, fehler: '' }; neu = { art: 'laeuft', typ }; zeichne();
+  try {
+    await laden(); // damit die nächste Nummer stimmt
+    const b = info ? 'I' : 'T', nummer = Math.max(0, ...punkte.map(p => +new RegExp(`^${b}-(\\d{1,5})$`).exec(p.id ?? '')?.[1] || 0)) + 1, id = b + '-' + String(nummer).padStart(2, '0');
+    const fields = { Title: was, field_1: typ, field_2: id, field_7: mitternacht(heute), field_9: `${datum(heute)} ${konto.name}: Angelegt`, ...(bis ? { field_6: mitternacht(bis) } : {}), ...(info ? {} : { field_4: 'offen', ...(wer ? { field_3: wer } : {}) }) };
+    const da = await graph(EINTRAG.liste + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
+    neu = { art: 'da', typ, nr: da.id, wer };
+    await laden().catch(zeichne);
+  } catch (e) {
+    neu = { ...eingabe, fehler: e.status === 403 || e.status === 404 ? 'Dein Konto darf hier nichts anlegen. Bitte melde dich bei der Betreuung.' : 'Das hat nicht geklappt. Es ist nichts eingetragen. Bitte versuche es noch einmal.' }; zeichne();
+  }
+}
+
+async function neuZurueck() {
+  const { nr, typ } = neu; neu = { art: 'laeuft', typ }; zeichne();
+  try { await graph(`${EINTRAG.liste}/items/${nr}`, { method: 'DELETE' }); neu = {}; await laden(); }
+  catch { neu = { art: 'da', typ, nr, fehler: 'Das hat nicht geklappt. Bitte versuche es noch einmal.' }; zeichne(); }
+}
+
+function neubereich(typ) {
+  const d = el('section', 'neu');
+  if (!typ) { // Startseite: erst fragen, was es werden soll
+    if (neu.typ) return neubereich(neu.typ);
+    const r = el('div', 'row');
+    if (neu.art === 'wahl') { d.classList.add('offen'); d.append(el('h2', '', 'Was möchtest du eintragen?')); r.append(knopf('Aufgabe', '', () => neuStart('Aufgabe')), knopf('Info', '', () => neuStart('Info')), knopf('Abbrechen', '', () => { neu = {}; zeichne(); })); }
+    else r.append(knopf('Neu', 'p', () => { neu = { art: 'wahl' }; zeichne(); document.querySelector('.neu button').focus(); }));
+    d.append(r); return d;
+  }
+  const info = typ === 'Info';
+  if (neu.typ !== typ || !neu.art) { const r = el('div', 'row'); r.append(knopf(info ? 'Neue Info' : 'Neue Aufgabe', '', () => neuStart(typ))); d.append(r); return d; }
+  d.classList.add('offen');
+  if (neu.art === 'laeuft') { d.append('Einen Moment …'); return d; }
+  if (neu.fehler) { const f = el('p', 'warnung', neu.fehler); f.setAttribute('role', 'alert'); d.append(f); }
+  if (neu.art === 'da') {
+    const b = el('p', '', info ? 'Die Info ist eingetragen. Danke!' : neu.wer && neu.wer !== konto.name ? `Die Aufgabe für ${neu.wer} ist angelegt. Du findest sie unter „Alle“.` : neu.wer === '' ? 'Die Aufgabe ist angelegt. Du findest sie unter „Alle“.' : 'Die Aufgabe ist angelegt.');
+    b.setAttribute('role', 'status'); d.append(b, knopf('Rückgängig', 'text', neuZurueck), knopf(info ? 'Noch eine Info' : 'Noch eine Aufgabe', 'text', () => neuStart(typ))); return d;
+  }
+  d.append(el('h2', '', info ? 'Neue Info' : 'Neue Aufgabe'));
+  const feld = (name, e, k) => { const l = el('label', '', name); e.value = neu[k]; e.oninput = () => { neu[k] = e.value; }; l.append(e); d.append(l); return e; };
+  const t = feld(info ? 'Was sollen alle wissen?' : 'Was ist zu tun?', el('textarea'), 'was'); t.rows = 2; t.maxLength = 255;
+  if (info) t.placeholder = 'Zum Beispiel: Vereinsheim belegt';
+  else { const s = el('select'); s.append(...['', ...personen].map(n => { const o = el('option', '', n || 'noch niemand'); o.value = n; return o; })); feld('Wer kümmert sich?', s, 'wer'); }
+  const i = el('input'); i.type = 'date'; i.min = inBerlin(new Date()); feld(info ? 'An welchem Tag? (freiwillig)' : 'Bis wann? (freiwillig)', i, 'bis');
+  const r = el('div', 'row'); r.append(knopf('Speichern', 'p', neuSpeichern), knopf('Abbrechen', '', () => { neu = {}; zeichne(); })); d.append(r);
+  return d;
+}
+
+function ueberblick(alle) {
+  const spaet = alle.filter(vorbei).length, hilfe = alle.filter(brauchtHilfe).length;
+  const d = el('section', 'ueberblick');
+  d.append(el('h2', '', 'Überblick für dich'), el('p', '', spaet || hilfe ? [spaet && `${spaet} überfällig`, hilfe && `${hilfe} ${hilfe === 1 ? 'braucht' : 'brauchen'} Hilfe`].filter(Boolean).join(' · ') : 'Nichts ist überfällig, niemand braucht Hilfe.'), knopf('Alle Aufgaben ansehen', 'text', () => { zeige('alle'); scrollTo(0, 0); }));
+  return d;
+}
+
+function infozeile(p, kurz) {
+  const li = el('li'); li.append(el('div', 'w', p.was));
+  const von = /^\S+ ([^:]+): Angelegt/.exec(p.kommentar)?.[1], m = el('div', 'm');
+  if (p.bis) m.append(el('span', 'bis', new Date(p.bis + 'T12:00Z').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })), von ? ' · ' : '');
+  if (von) m.append('von ' + von);
+  if (m.childNodes.length) li.append(m);
+  if (!kurz && (p.archiv || !vorbei(p) || eben.has(p.nr))) li.append(archivknopf(p));
+  return li;
+}
+
 function erledigte(liste) {
   const d = el('details'), offenBar = liste.filter(p => !p.archiv);
   d.open = erledigteAuf; d.ontoggle = () => { erledigteAuf = d.open; };
@@ -228,11 +315,20 @@ function zeile(p, meine) {
   else if (p.bis < inBerlin(new Date())) m.append(el('span', 'late', 'Überfällig seit ' + datum(p.bis)));
   else m.append(el('span', 'bis', 'Bis ' + datum(p.bis)));
   if (!['offen', 'erledigt', 'storniert'].includes(p.status)) m.append(' · ' + p.status);
+  if (!meine && brauchtHilfe(p) && !['erledigt', 'storniert'].includes(p.status)) m.append(' ', el('span', 'late', 'Braucht Hilfe'));
   li.append(m);
   if (p.kommentar) li.append(el('div', 'm notiz', p.kommentar));
   li.append(meine ? meldebereich(p) : archivknopf(p));
   return li;
 }
+
+function zeige(k) {
+  tab = k; eben.clear(); if (sammel.art !== 'laeuft') sammel = {};
+  if (neu.art !== 'laeuft') neu = {};
+  zeichne();
+}
+
+const stand = () => el('p', 'm', 'Stand: ' + geladen.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ' Uhr');
 
 function zeichne() {
   const offen = p => p.typ === 'Aufgabe' && !['erledigt', 'storniert'].includes(p.status);
@@ -243,19 +339,35 @@ function zeichne() {
   const gezeigt = punkte.filter(p => p.wer === konto.name && p.typ === 'Aufgabe' && !p.archiv && (offen(p) || meldungen.has(p.nr))).sort(nachDatum);
   $('hi').textContent = 'Hallo ' + konto.name.split(' ')[0];
   $('sub').replaceChildren(...(meine.length ? [el('b', '', meine.length), meine.length === 1 ? ' offene Aufgabe' : ' offene Aufgaben'] : ['Bei dir ist nichts offen. Danke!']));
-  $('nav').replaceChildren(...[['meine', 'Meine'], ['alle', 'Alle'], ['beschluesse', 'Beschlüsse'], ['archiv', 'Archiv']].map(([k, n]) => { const b = knopf(n, '', () => { tab = k; eben.clear(); if (sammel.art !== 'laeuft') sammel = {}; zeichne(); }); b.setAttribute('aria-pressed', k === tab); return b; }));
+  $('nav').replaceChildren(...[['start', 'Start'], ['alle', 'Alle'], ['infos', 'Infos'], ['beschluesse', 'Beschlüsse']].map(([k, n]) => { const b = knopf(n, '', () => zeige(k)); b.setAttribute('aria-pressed', k === tab); return b; }));
+  const infos = punkte.filter(p => istInfo(p) && da(p) && (!vorbei(p) || eben.has(p.nr))).sort((a, b) => nachDatum(a, b) || nachSeit(a, b));
+  if (tab === 'start') {
+    const liste = (titel, zeilen) => { const u = el('ul'); u.append(...zeilen); return [el('h2', '', titel), u]; };
+    $('app').replaceChildren(
+      ...(sitzungen ? [terminkarte()] : []),
+      ...(konto.localAccountId === EINTRAG.leitung ? [ueberblick(alle.filter(p => !p.archiv))] : []),
+      ...(gezeigt.length ? liste('Meine Aufgaben', gezeigt.map(p => zeile(p, true))) : []),
+      ...(infos.length ? liste('Aktuelle Infos', infos.slice(0, 3).map(p => infozeile(p, true))) : []),
+      ...(infos.length > 3 ? [knopf(`Alle ${infos.length} Infos ansehen`, 'text', () => { zeige('infos'); scrollTo(0, 0); })] : []),
+      neubereich(), stand());
+    return;
+  }
   const ul = el('ul'), mehr = [];
-  if (tab === 'beschluesse') ul.append(...punkte.filter(p => p.typ === 'Beschluss' && da(p)).sort(nachSeit).map(beschluss));
+  if (tab === 'infos') {
+    ul.append(...infos.map(p => infozeile(p)));
+    if (!ul.children.length) mehr.push(el('p', '', 'Gerade gibt es keine Infos.'));
+  } else if (tab === 'beschluesse') ul.append(...punkte.filter(p => p.typ === 'Beschluss' && da(p)).sort(nachSeit).map(beschluss));
   else if (tab === 'archiv') {
-    const drin = punkte.filter(p => ['Aufgabe', 'Beschluss'].includes(p.typ) && (p.archiv || eben.has(p.nr))).sort(nachSeit);
-    for (const [t, n] of [['Aufgabe', 'Aufgaben'], ['Beschluss', 'Beschlüsse']]) {
+    mehr.push(el('h2', 'gross', 'Archiv'));
+    const drin = punkte.filter(p => (['Aufgabe', 'Beschluss'].includes(p.typ) || istInfo(p)) && (p.archiv || eben.has(p.nr) || (istInfo(p) && vorbei(p)))).sort(nachSeit);
+    for (const [t, n] of [['Aufgabe', 'Aufgaben'], ['Beschluss', 'Beschlüsse'], ['Info', 'Infos']]) {
       const teil = drin.filter(p => p.typ === t); if (!teil.length) continue;
-      const u = el('ul'); u.append(...teil.map(p => t === 'Beschluss' ? beschluss(p) : zeile(p, false))); mehr.push(el('h2', '', n), u);
+      const u = el('ul'); u.append(...teil.map(p => t === 'Beschluss' ? beschluss(p) : t === 'Info' ? infozeile(p) : zeile(p, false))); mehr.push(el('h2', '', n), u);
     }
     if (!drin.length) mehr.push(el('p', '', 'Das Archiv ist leer.'));
-  } else ul.append(...(tab === 'meine' ? gezeigt : alle).map(p => zeile(p, tab === 'meine')));
+  } else ul.append(...alle.map(p => zeile(p, false)));
   if (tab === 'alle') { const fertig = punkte.filter(p => p.typ === 'Aufgabe' && !offen(p) && da(p)).sort(nachSeit); if (fertig.length || sammel.art) mehr.push(erledigte(fertig)); }
-  $('app').replaceChildren(...(sitzungen ? [terminkarte()] : []), ...(ul.children.length ? [ul] : []), ...mehr, el('p', 'm', 'Stand: ' + geladen.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ' Uhr'));
+  $('app').replaceChildren(...(['alle', 'infos'].includes(tab) ? [neubereich(tab === 'infos' ? 'Info' : 'Aufgabe')] : []), ...(ul.children.length ? [ul] : []), ...mehr, ...(['alle', 'infos', 'beschluesse'].includes(tab) ? [knopf('Archiv ansehen', 'text', () => { zeige('archiv'); scrollTo(0, 0); })] : []), stand());
 }
 
 function hinweis(text, knopfText, tun) {
@@ -278,18 +390,25 @@ const abo = async () => (await navigator.serviceWorker.getRegistration())?.pushM
 async function trageEin(a) {
   const j = a.toJSON(), felder = { Title: konto.name, Endpunkt: a.endpoint, P256dh: j.keys.p256dh, Auth: j.keys.auth }, da = geraete.find(g => g.ziel === a.endpoint);
   const senden = (url, method, body) => graph(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const alt = geraete.find(g => g.ziel === speicher.lies('fsv-push') && g.ziel !== a.endpoint); // die abgelaufene Anmeldung dieses Geräts
+  if (alt) await graph(`${EINTRAG.geraete}/items/${alt.nr}`, { method: 'DELETE' }).catch(() => {});
   if (!da) await senden(`${EINTRAG.geraete}/items`, 'POST', { fields: felder });
   else if (da.wer !== konto.name) await senden(`${EINTRAG.geraete}/items/${da.nr}/fields`, 'PATCH', felder);
+  speicher.setze('fsv-push', a.endpoint);
 }
+
+const meldeAn = async () => {
+  await navigator.serviceWorker.register('sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  return await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: EINTRAG.pushSchluessel });
+};
 
 async function pushAn() {
   push = { art: 'laeuft' }; zeichnePush();
   try {
     // Die Erlaubnis muss direkt nach dem Tippen erfragt werden, sonst zeigt das iPhone die Frage nicht.
     if (await Notification.requestPermission() !== 'granted') { push = {}; zeichnePush(); return; }
-    await navigator.serviceWorker.register('sw.js');
-    const reg = await navigator.serviceWorker.ready;
-    await trageEin(await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: EINTRAG.pushSchluessel }));
+    await trageEin(await meldeAn());
     geraete = await holeGeraete(); push = { an: true };
   } catch { push = { fehler: 'Das hat nicht geklappt. Bitte versuche es noch einmal.' }; }
   zeichnePush();
@@ -301,7 +420,7 @@ async function pushAus() {
     geraete = await holeGeraete();
     const a = await abo(), da = geraete.find(g => g.ziel === a?.endpoint);
     if (da) await graph(`${EINTRAG.geraete}/items/${da.nr}`, { method: 'DELETE' });
-    await a?.unsubscribe(); geraete = await holeGeraete(); push = {};
+    speicher.setze('fsv-push', 'aus'); await a?.unsubscribe(); geraete = await holeGeraete(); push = {};
   } catch { push = { an: true, fehler: 'Das hat nicht geklappt. Bitte versuche es noch einmal.' }; }
   zeichnePush();
 }
@@ -320,7 +439,8 @@ async function pushStart() {
   if (!pushGeht) return;
   try {
     geraete = await holeGeraete();
-    const a = Notification.permission === 'granted' ? await abo() : null;
+    // Verliert das Gerät seine Anmeldung, holt die App sie beim nächsten Öffnen selbst wieder.
+    const a = Notification.permission === 'granted' ? speicher.lies('fsv-push') === 'aus' ? await abo() : await meldeAn() : null;
     if (a) { await trageEin(a); push = { an: true }; }
   } catch { if (!geraete) return; }
   zeichnePush();
@@ -349,6 +469,6 @@ async function start() {
   speicher.setze('fsv-mail', konto.username);
   await ladeOderSage();
   pushStart();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !termin.art && !sammel.art && ![...eben.values(), ...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !termin.art && !sammel.art && !neu.art && ![...eben.values(), ...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
 }
 start().catch(() => hinweis('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.', 'Noch einmal versuchen', () => location.reload()));
