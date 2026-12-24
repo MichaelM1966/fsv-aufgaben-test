@@ -249,8 +249,8 @@ function neubereich(typ) {
 
 // Sitzung vorbereiten: Alle tragen Punkte ein (Typ „Thema“, Nummer mit „P-“). Die Leitung ordnet sie und gibt die Tagesordnung frei.
 // Die freigegebene Tagesordnung steht als Text bei der Sitzung. Ein Punkt gilt als vergeben, wenn er dort als Zeile vorkommt.
-// Aufbau wie in den bisherigen Einladungen: fester erster Punkt, am Ende „Verschiedenes“ mit a, b, c.
-const ERSTER = 'Bericht und Informationen der 1. Vorsitzenden: Sport, Finanzen, Verwaltung', LETZTER = 'Verschiedenes';
+// Aufbau wie in den bisherigen Einladungen: feste Punkte vorne, am Ende „Verschiedenes“ mit a, b, c.
+const VORNE = ['Bericht und Informationen der 1. Vorsitzenden: Sport, Finanzen, Verwaltung', 'Berichte aus den Abteilungen: Fußball, Jugendfußball, Tennis, Breitensport'], LETZTER = 'Verschiedenes', DARUNTER = ['Offene Punkte aus Sitzungsprotokollen'];
 let vorb = {}, plan = { folge: [], wohin: {} }; // wohin: 'klein' = unter Verschiedenes, 'spaeter' = nicht in dieser Sitzung
 try { plan = { ...plan, ...JSON.parse(speicher.lies('fsv-plan')) }; } catch {}
 const leitet = () => konto.localAccountId === EINTRAG.leitung;
@@ -268,8 +268,8 @@ const gewaehlt = w => themen().filter(p => !p.archiv && wohin(p) === w);
 const buchstabe = i => i < 26 ? String.fromCharCode(97 + i) : 'z' + buchstabe(i - 26);
 
 function entwurf() {
-  const gross = [ERSTER, ...gewaehlt('gross').map(p => p.was.trim()), LETZTER];
-  return [...gross.map((z, i) => `${i + 1}. ${z}`), ...gewaehlt('klein').map((p, i) => `${buchstabe(i)}. ${p.was.trim()}`)];
+  const gross = [...VORNE, ...gewaehlt('gross').map(p => p.was.trim()), LETZTER];
+  return [...gross.map((z, i) => `${i + 1}. ${z}`), ...[...DARUNTER, ...gewaehlt('klein').map(p => p.was.trim())].map((z, i) => `${buchstabe(i)}. ${z}`)];
 }
 
 // Zeigt „1. …“ als Hauptpunkte und „a. …“ eingerückt darunter.
@@ -284,7 +284,7 @@ function ordnungsliste(zeilen) {
 }
 
 function einladung(s) {
-  const wo = !s.ort ? '' : s.ort === 'Vereinsheim' ? ' im Vereinsheim' : ', ' + s.ort;
+  const wo = !s.ort ? '' : /^(Vereinsheim|Bürgerstüble)$/.test(s.ort) ? ' im ' + s.ort : ', ' + s.ort;
   const am = new Date(s.am + 'T12:00Z').toLocaleDateString('de-DE', { weekday: 'long', timeZone: 'UTC' }) + ', den ' + datum(s.am);
   return ['An alle Ausschussmitglieder', '', `Einladung zu unserer ${s.titel}:`, `${am}${s.zeit ? ' um ' + s.zeit + ' Uhr' : ''}${wo}`, '', 'Tagesordnungspunkte:',
     ...topZeilen(s).map(z => /^\d/.test(z) ? z : '   ' + z), '', 'Bitte vollzählig und pünktlich erscheinen! Wer nicht kommen kann, bitte absagen!', '', 'Mit sportlichem Gruß', konto.name].join('\n');
