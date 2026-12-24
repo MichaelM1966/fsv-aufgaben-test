@@ -42,8 +42,8 @@ async function graph(url, optionen = {}) {
   return r.status === 204 ? null : r.json();
 }
 
-const punkt = i => { const f = i.fields; return { nr: i.id, etag: i.eTag, id: f.field_2, typ: f.field_1, was: f.Title ?? '', wer: f.field_3 ?? '', status: f.field_4 || 'offen', bis: tag(f.field_6), seit: tag(f.field_7), kommentar: f.field_9 ?? '' }; };
-const FELDER = '$expand=fields($select=Title,field_1,field_2,field_3,field_4,field_6,field_7,field_9)';
+const punkt = i => { const f = i.fields; return { nr: i.id, etag: i.eTag, id: f.field_2, typ: f.field_1, was: f.Title ?? '', wer: f.field_3 ?? '', status: f.field_4 || 'offen', bis: tag(f.field_6), seit: tag(f.field_7), kommentar: f.field_9 ?? '', archiv: f.Archiviert === true }; };
+const FELDER = '$expand=fields($select=Title,field_1,field_2,field_3,field_4,field_6,field_7,field_9,Archiviert)';
 
 async function holeAlle(url) {
   const alle = [];
@@ -132,6 +132,66 @@ function terminkarte() {
   return k;
 }
 
+// Archiv: Der Eintrag bleibt in der Liste und bekommt nur ein Häkchen in der Spalte „Archiviert“.
+const eben = new Map(); // was in dieser Ansicht gerade abgelegt oder zurückgeholt wurde, bleibt bis zum Wechsel sichtbar
+let sammel = {}, erledigteAuf = false;
+
+async function setzeArchiv(nr, wert) {
+  const p = punkt(await graph(`${EINTRAG.liste}/items/${nr}?${FELDER}`));
+  if (p.archiv !== wert) await schreibe(p, { Archiviert: wert });
+}
+
+async function archiviere(nr, wert) {
+  eben.set(nr, { art: 'laeuft' }); zeichne();
+  try { await setzeArchiv(nr, wert); eben.set(nr, { art: 'da', wert }); await laden(); }
+  catch (e) { eben.set(nr, { art: 'fehler', text: archivfehler(e) }); zeichne(); }
+}
+
+const archivfehler = e => e.status === 403 || e.status === 404 ? 'Dein Konto darf hier nichts ändern. Bitte melde dich bei der Betreuung.' : 'Das hat nicht geklappt. Bitte versuche es noch einmal.';
+
+async function archiviereViele(nummern, wert) {
+  const rest = [...nummern], gut = []; let fehler = 0;
+  sammel = { art: 'laeuft', text: `0 von ${nummern.length} …` }; zeichne();
+  await Promise.all([1, 2, 3, 4].map(async () => {
+    for (let nr; (nr = rest.shift());) {
+      try { await setzeArchiv(nr, wert); gut.push(nr); } catch { fehler++; }
+      sammel.text = `${gut.length + fehler} von ${nummern.length} …`; zeichne();
+    }
+  }));
+  sammel = { art: 'da', wert, gut, fehler }; await laden().catch(zeichne);
+}
+
+function archivknopf(p) {
+  const e = eben.get(p.nr);
+  if (e?.art === 'laeuft') return el('div', 'box', 'Einen Moment …');
+  if (e?.art === 'da' && e.wert === p.archiv) { const b = el('div', 'box', p.archiv ? 'Liegt jetzt im Archiv.' : 'Ist wieder da.'); b.setAttribute('role', 'status'); b.append(knopf('Rückgängig', 'text', () => archiviere(p.nr, !p.archiv))); return b; }
+  const d = el('div');
+  if (e?.art === 'fehler') { const b = el('div', 'box', e.text); b.setAttribute('role', 'alert'); d.append(b); }
+  d.append(knopf(p.archiv ? 'Zurückholen' : 'Archivieren', 'text', () => archiviere(p.nr, !p.archiv)));
+  return d;
+}
+
+function erledigte(liste) {
+  const d = el('details'), offenBar = liste.filter(p => !p.archiv);
+  d.open = erledigteAuf; d.ontoggle = () => { erledigteAuf = d.open; };
+  d.append(el('summary', '', `Erledigt (${offenBar.length})`));
+  const b = el('div', 'box');
+  if (sammel.art === 'laeuft') b.append('Wird archiviert: ' + sammel.text);
+  else if (sammel.art === 'frage') {
+    b.append(`${offenBar.length} erledigte Aufgaben ins Archiv legen?`);
+    const r = el('div', 'row'); r.append(knopf('Ja, archivieren', 'p', () => archiviereViele(offenBar.map(p => p.nr), true)), knopf('Abbrechen', '', () => { sammel = {}; zeichne(); })); b.append(r);
+  } else if (sammel.art === 'da') {
+    b.setAttribute('role', 'status');
+    b.append(sammel.wert ? `${sammel.gut.length} Aufgaben liegen jetzt im Archiv.` : `${sammel.gut.length} Aufgaben sind wieder da.`, sammel.fehler ? ` ${sammel.fehler} haben nicht geklappt.` : '');
+    if (sammel.wert && sammel.gut.length) b.append(knopf('Rückgängig', 'text', () => archiviereViele(sammel.gut, false)));
+  } else if (offenBar.length > 1) b.append(knopf('Alle erledigten archivieren', 'text', () => { sammel = { art: 'frage' }; zeichne(); }));
+  if (b.childNodes.length) d.append(b);
+  const ul = el('ul'); ul.append(...liste.map(p => zeile(p, false))); d.append(ul);
+  return d;
+}
+
+const beschluss = b => { const li = el('li'); li.append(el('div', 'w', b.was), el('div', 'm', b.seit ? 'vom ' + datum(b.seit) : ''), archivknopf(b)); return li; };
+
 function fehlertext(e) {
   if (e.status === 412 || e.status === 409) return 'Die Aufgabe wurde gerade von jemand anderem geändert. Deine Meldung ist nicht angekommen. Bitte versuche es noch einmal.';
   if (e.status === 403 || e.status === 404) return 'Dein Konto darf hier nichts eintragen. Deine Meldung ist nicht angekommen. Bitte melde dich bei der Betreuung.';
@@ -161,30 +221,39 @@ function zeile(p, meine) {
   const li = el('li'); li.append(el('div', 'w', p.was));
   const m = el('div', 'm');
   if (!meine) m.append((p.wer || 'noch niemand') + ' · ');
-  if (p.status === 'erledigt') m.append('erledigt');
+  if (['erledigt', 'storniert'].includes(p.status)) m.append(p.status);
   else if (!p.bis) m.append(el('span', 'bis', 'ohne Datum'));
   else if (p.bis < inBerlin(new Date())) m.append(el('span', 'late', 'Überfällig seit ' + datum(p.bis)));
   else m.append(el('span', 'bis', 'Bis ' + datum(p.bis)));
-  if (!['offen', 'erledigt'].includes(p.status)) m.append(' · ' + p.status);
+  if (!['offen', 'erledigt', 'storniert'].includes(p.status)) m.append(' · ' + p.status);
   li.append(m);
   if (p.kommentar) li.append(el('div', 'm notiz', p.kommentar));
-  if (meine) li.append(meldebereich(p));
+  li.append(meine ? meldebereich(p) : archivknopf(p));
   return li;
 }
 
 function zeichne() {
   const offen = p => p.typ === 'Aufgabe' && !['erledigt', 'storniert'].includes(p.status);
   const nachDatum = (a, b) => (a.bis || '9').localeCompare(b.bis || '9');
-  const alle = punkte.filter(offen).sort(nachDatum), meine = alle.filter(p => p.wer === konto.name);
+  const nachSeit = (a, b) => b.seit.localeCompare(a.seit), da = p => !p.archiv || eben.has(p.nr);
+  const alle = punkte.filter(p => offen(p) && da(p)).sort(nachDatum), meine = alle.filter(p => p.wer === konto.name && !p.archiv);
   // Eben Erledigtes bleibt sichtbar, bis die Seite neu geöffnet wird, damit man es zurücknehmen kann.
-  const gezeigt = punkte.filter(p => p.wer === konto.name && p.typ === 'Aufgabe' && (offen(p) || meldungen.has(p.nr))).sort(nachDatum);
+  const gezeigt = punkte.filter(p => p.wer === konto.name && p.typ === 'Aufgabe' && !p.archiv && (offen(p) || meldungen.has(p.nr))).sort(nachDatum);
   $('hi').textContent = 'Hallo ' + konto.name.split(' ')[0];
   $('sub').replaceChildren(...(meine.length ? [el('b', '', meine.length), meine.length === 1 ? ' offene Aufgabe' : ' offene Aufgaben'] : ['Bei dir ist nichts offen. Danke!']));
-  $('nav').replaceChildren(...[['meine', 'Meine'], ['alle', 'Alle'], ['beschluesse', 'Beschlüsse']].map(([k, n]) => { const b = knopf(n, '', () => { tab = k; zeichne(); }); b.setAttribute('aria-pressed', k === tab); return b; }));
-  const ul = el('ul');
-  if (tab === 'beschluesse') for (const b of punkte.filter(p => p.typ === 'Beschluss').sort((a, b) => b.seit.localeCompare(a.seit))) { const li = el('li'); li.append(el('div', 'w', b.was), el('div', 'm', b.seit ? 'vom ' + datum(b.seit) : '')); ul.append(li); }
-  else ul.append(...(tab === 'meine' ? gezeigt : alle).map(p => zeile(p, tab === 'meine')));
-  $('app').replaceChildren(...(sitzungen ? [terminkarte()] : []), ul, el('p', 'm', 'Stand: ' + geladen.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ' Uhr'));
+  $('nav').replaceChildren(...[['meine', 'Meine'], ['alle', 'Alle'], ['beschluesse', 'Beschlüsse'], ['archiv', 'Archiv']].map(([k, n]) => { const b = knopf(n, '', () => { tab = k; eben.clear(); if (sammel.art !== 'laeuft') sammel = {}; zeichne(); }); b.setAttribute('aria-pressed', k === tab); return b; }));
+  const ul = el('ul'), mehr = [];
+  if (tab === 'beschluesse') ul.append(...punkte.filter(p => p.typ === 'Beschluss' && da(p)).sort(nachSeit).map(beschluss));
+  else if (tab === 'archiv') {
+    const drin = punkte.filter(p => ['Aufgabe', 'Beschluss'].includes(p.typ) && (p.archiv || eben.has(p.nr))).sort(nachSeit);
+    for (const [t, n] of [['Aufgabe', 'Aufgaben'], ['Beschluss', 'Beschlüsse']]) {
+      const teil = drin.filter(p => p.typ === t); if (!teil.length) continue;
+      const u = el('ul'); u.append(...teil.map(p => t === 'Beschluss' ? beschluss(p) : zeile(p, false))); mehr.push(el('h2', '', n), u);
+    }
+    if (!drin.length) mehr.push(el('p', '', 'Das Archiv ist leer.'));
+  } else ul.append(...(tab === 'meine' ? gezeigt : alle).map(p => zeile(p, tab === 'meine')));
+  if (tab === 'alle') { const fertig = punkte.filter(p => p.typ === 'Aufgabe' && !offen(p) && da(p)).sort(nachSeit); if (fertig.length || sammel.art) mehr.push(erledigte(fertig)); }
+  $('app').replaceChildren(...(sitzungen ? [terminkarte()] : []), ...(ul.children.length ? [ul] : []), ...mehr, el('p', 'm', 'Stand: ' + geladen.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ' Uhr'));
 }
 
 function hinweis(text, knopfText, tun) {
@@ -219,6 +288,6 @@ async function start() {
   if (!konto) { hinweis('Bitte melde dich einmal mit deinem Vereinskonto an.', 'Anmelden', () => msalApp.loginRedirect({ scopes: RECHTE, ...(mail ? { loginHint: mail } : {}) })); return; }
   speicher.setze('fsv-mail', konto.username);
   await ladeOderSage();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !termin.art && ![...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !termin.art && !sammel.art && ![...eben.values(), ...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
 }
 start().catch(() => hinweis('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.', 'Noch einmal versuchen', () => location.reload()));
