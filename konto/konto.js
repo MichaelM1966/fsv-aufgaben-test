@@ -192,6 +192,13 @@ const ladeOderSage = () => laden().catch(e => {
   hinweis(e.status === 403 || e.status === 404 ? 'Dein Konto hat noch keinen Zugriff auf die Aufgaben. Bitte melde dich bei der Betreuung.' : 'Die Aufgaben konnten nicht geladen werden. Bitte prüfe dein Internet.', 'Noch einmal versuchen', ladeOderSage);
 });
 
+// Als App auf das Gerät holen: Chrome und Edge melden sich selbst, auf dem iPhone geht es nur von Hand.
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  $('holen').replaceChildren(knopf('Als App installieren', '', () => { $('holen').replaceChildren(); e.prompt(); }));
+});
+if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) $('holen').textContent = 'Als App aufs iPhone: Tippe auf „Teilen“ und dann auf „Zum Home-Bildschirm“.';
+
 async function start() {
   // Persönlicher Link: …/konto/#mail=vorname@verein.de trägt nur die Adresse schon ein.
   const m = /^#mail=([^&]+)$/.exec(location.hash);

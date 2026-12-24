@@ -19,7 +19,9 @@ nav{display:flex;gap:6px}
 nav button{flex:1;min-height:50px;border:0;border-radius:12px 12px 0 0;background:#111;color:#fff;padding:0;font:italic 800 clamp(18px,5.4vw,21px)/1 var(--titel);cursor:pointer}
 nav button[aria-pressed=true]{background:light-dark(#eef1ea,#fff);color:#111}
 
-main{padding-block:16px 60px}
+main{padding-block:16px 24px}
+footer{padding-bottom:60px;color:var(--mut);font-size:16px}
+footer button{width:100%;min-height:52px;border:2px solid var(--knopf);border-radius:12px;background:none;color:var(--ink);font:600 17px system-ui,Arial,sans-serif;cursor:pointer}
 ul{display:grid;gap:12px;list-style:none;margin:0;padding:0}
 li{background:var(--karte);border:1px solid var(--line);border-radius:14px;padding:16px}
 .w{font-size:20px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
