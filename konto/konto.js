@@ -51,8 +51,8 @@ async function holeAlle(url) {
   return alle;
 }
 
-const holeSitzungen = async () => (await holeAlle(`${EINTRAG.sitzungen}/items?$expand=fields($select=Title,field_1,field_2,field_3)&$top=500`))
-  .map(i => ({ nr: i.id, etag: i.eTag, titel: i.fields.Title ?? '', id: i.fields.field_1 ?? '', am: tag(i.fields.field_2), gremium: i.fields.field_3 }));
+const holeSitzungen = async () => (await holeAlle(`${EINTRAG.sitzungen}/items?$expand=fields($select=Title,field_1,field_2,field_3,Uhrzeit,Ort)&$top=500`))
+  .map(i => ({ nr: i.id, etag: i.eTag, titel: i.fields.Title ?? '', id: i.fields.field_1 ?? '', am: tag(i.fields.field_2), gremium: i.fields.field_3, zeit: i.fields.Uhrzeit ?? '', ort: i.fields.Ort ?? '' }));
 
 async function laden() {
   const [auf, sitz] = await Promise.all([holeAlle(`${EINTRAG.liste}/items?${FELDER}&$top=500`), holeSitzungen().catch(() => sitzungen)]);
@@ -83,25 +83,27 @@ async function zurueck(nr) {
 }
 
 const naechste = () => sitzungen.filter(s => s.gremium === 'Ausschuss' && s.am >= inBerlin(new Date())).sort((a, b) => a.am.localeCompare(b.am))[0];
+// Der Ort der letzten Sitzung steht bei einer neuen schon da.
+const letzte = () => sitzungen.filter(s => s.gremium === 'Ausschuss' && s.ort).sort((a, b) => b.am.localeCompare(a.am))[0];
 // Mitternacht in Berlin, so speichert die Liste ein Datum ohne Uhrzeit.
 const mitternacht = t => ['+01:00', '+02:00'].map(z => new Date(`${t}T00:00:00${z}`)).find(d => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' }).format(d) === t + ' 00:00').toISOString();
 
 async function speichereTermin() {
-  const am = termin.wert, vorher = termin.vorher;
+  const { am, zeit, vorher } = termin, ort = termin.ort.trim();
   if (!am || am < inBerlin(new Date())) { termin.fehler = 'Bitte wähle ein Datum ab heute.'; zeichne(); return; }
   termin = { art: 'laeuft' }; zeichne();
   try {
     sitzungen = await holeSitzungen();
     const s = naechste();
-    if (s?.etag !== vorher?.etag) { termin = { fehler: 'Das Datum wurde gerade von jemand anderem geändert. Bitte schau noch einmal.' }; zeichne(); return; }
+    if (s?.etag !== vorher?.etag) { termin = { fehler: 'Die Sitzung wurde gerade von jemand anderem geändert. Bitte schau noch einmal.' }; zeichne(); return; }
     const jahr = am.slice(0, 4), nummer = Math.max(0, ...sitzungen.map(x => +/^S-(\d{1,4})$/.exec(x.id)?.[1] || 0)) + 1;
     const titel = `${sitzungen.filter(x => x !== s && x.gremium === 'Ausschuss' && x.am.startsWith(jahr)).length + 1}. Ausschusssitzung ${jahr}`;
-    const felder = { field_2: mitternacht(am) }, senden = (url, method, body, mehr) => graph(url, { method, headers: { 'Content-Type': 'application/json', ...mehr }, body: JSON.stringify(body) });
+    const felder = { field_2: mitternacht(am), Uhrzeit: zeit || null, Ort: ort || null }, senden = (url, method, body, mehr) => graph(url, { method, headers: { 'Content-Type': 'application/json', ...mehr }, body: JSON.stringify(body) });
     if (s) await senden(`${EINTRAG.sitzungen}/items/${s.nr}/fields`, 'PATCH', s.am.startsWith(jahr) ? felder : { ...felder, Title: titel }, { 'If-Match': s.etag });
     else await senden(`${EINTRAG.sitzungen}/items`, 'POST', { fields: { ...felder, Title: titel, field_1: 'S-' + nummer, field_3: 'Ausschuss' } });
     sitzungen = await holeSitzungen(); termin = { gut: true };
   } catch (e) {
-    termin = { art: 'eingabe', wert: am, vorher, fehler: e.status === 403 || e.status === 404 ? 'Dein Konto darf hier nichts eintragen. Bitte melde dich bei der Betreuung.' : 'Das hat nicht geklappt. Das Datum ist nicht eingetragen. Bitte versuche es noch einmal.' };
+    termin = { art: 'eingabe', am, zeit, ort, vorher, fehler: e.status === 403 || e.status === 404 ? 'Dein Konto darf hier nichts eintragen. Bitte melde dich bei der Betreuung.' : 'Das hat nicht geklappt. Die Sitzung ist nicht eingetragen. Bitte versuche es noch einmal.' };
   }
   zeichne();
 }
@@ -112,18 +114,21 @@ function terminkarte() {
   if (termin.art === 'laeuft') { k.append(el('p', '', 'Wird eingetragen …')); return k; }
   if (termin.fehler) { const f = el('p', 'warnung', termin.fehler); f.setAttribute('role', 'alert'); k.append(f); }
   if (termin.art === 'eingabe') {
-    const l = el('label', '', 'Datum der Sitzung'), i = el('input');
-    i.type = 'date'; i.min = inBerlin(new Date()); i.value = termin.wert; i.oninput = () => { termin.wert = i.value; };
-    l.append(i);
+    const feld = (name, typ, k) => { const l = el('label', '', name), i = el('input'); i.type = typ; i.value = termin[k]; i.oninput = () => { termin[k] = i.value; }; l.append(i); return [l, i]; };
+    const [d, tagfeld] = feld('Datum', 'date', 'am'), [z] = feld('Uhrzeit', 'time', 'zeit'), [o, ortfeld] = feld('Ort', 'text', 'ort');
+    tagfeld.min = inBerlin(new Date()); ortfeld.maxLength = 255;
     const r = el('div', 'row'); r.append(knopf('Speichern', 'p', speichereTermin), knopf('Abbrechen', '', () => { termin = {}; zeichne(); }));
-    k.append(l, r); return k;
+    k.append(d, z, o, r); return k;
   }
   if (s) {
     const tage = Math.round((Date.parse(s.am) - Date.parse(inBerlin(new Date()))) / 864e5);
-    k.append(el('p', 'wann', new Date(s.am + 'T12:00Z').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })), el('p', '', tage === 0 ? 'Heute!' : tage === 1 ? 'Morgen!' : `Noch ${tage} Tage`));
-  } else k.append(el('p', '', 'Es ist noch kein Datum eingetragen.'));
-  if (termin.gut) { const g = el('p', '', 'Das Datum ist eingetragen. Danke!'); g.setAttribute('role', 'status'); k.append(g); }
-  k.append(knopf(s ? 'Datum ändern' : 'Datum eintragen', 'text', () => { termin = { art: 'eingabe', wert: s?.am ?? '', vorher: s }; zeichne(); document.querySelector('.termin input').focus(); }));
+    k.append(el('p', 'wann', new Date(s.am + 'T12:00Z').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })));
+    const wo = [s.zeit && s.zeit + ' Uhr', s.ort].filter(Boolean).join(' · ');
+    if (wo) k.append(el('p', 'wo', wo));
+    k.append(el('p', '', tage === 0 ? 'Heute!' : tage === 1 ? 'Morgen!' : `Noch ${tage} Tage`));
+  } else k.append(el('p', '', 'Es ist noch keine Sitzung eingetragen.'));
+  if (termin.gut) { const g = el('p', '', 'Die Sitzung ist eingetragen. Danke!'); g.setAttribute('role', 'status'); k.append(g); }
+  k.append(knopf(s ? 'Sitzung ändern' : 'Sitzung eintragen', 'text', () => { termin = { art: 'eingabe', am: s?.am ?? '', zeit: s?.zeit ?? '', ort: (s ?? letzte())?.ort ?? '', vorher: s }; zeichne(); document.querySelector('.termin input').focus(); }));
   return k;
 }
 
