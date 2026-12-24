@@ -82,7 +82,7 @@ function fehlertext(e) {
 function meldebereich(p) {
   const m = meldungen.get(p.nr);
   if (m?.art === 'laeuft') return el('div', 'box', 'Wird eingetragen …');
-  if (m?.art === 'da') { const b = el('div', 'box', `„${m.was}“ ist eingetragen. Danke!`); b.append(knopf('Rückgängig', 'text', () => zurueck(p.nr))); return b; }
+  if (m?.art === 'da') { const tor = m.was === 'Erledigt', b = el('div', tor ? 'box tor' : 'box'); if (tor) b.append(el('strong', '', 'Tor!')); b.append(`„${m.was}“ ist eingetragen. Danke!`, knopf('Rückgängig', 'text', () => zurueck(p.nr))); return b; }
   const d = el('div');
   if (m?.art === 'fehler') { const b = el('div', 'box', m.text); b.setAttribute('role', 'alert'); if (m.noch) b.append(knopf('Noch einmal versuchen', 'text', m.noch)); d.append(b); }
   if (m?.art === 'hilfe') {
@@ -103,9 +103,9 @@ function zeile(p, meine) {
   const m = el('div', 'm');
   if (!meine) m.append((p.wer || 'noch niemand') + ' · ');
   if (p.status === 'erledigt') m.append('erledigt');
-  else if (!p.bis) m.append('ohne Datum');
+  else if (!p.bis) m.append(el('span', 'bis', 'ohne Datum'));
   else if (p.bis < inBerlin(new Date())) m.append(el('span', 'late', 'Überfällig seit ' + datum(p.bis)));
-  else m.append('Bis ' + datum(p.bis));
+  else m.append(el('span', 'bis', 'Bis ' + datum(p.bis)));
   if (!['offen', 'erledigt'].includes(p.status)) m.append(' · ' + p.status);
   li.append(m);
   if (p.kommentar) li.append(el('div', 'm notiz', p.kommentar));
@@ -120,7 +120,7 @@ function zeichne() {
   // Eben Erledigtes bleibt sichtbar, bis die Seite neu geöffnet wird, damit man es zurücknehmen kann.
   const gezeigt = punkte.filter(p => p.wer === konto.name && p.typ === 'Aufgabe' && (offen(p) || meldungen.has(p.nr))).sort(nachDatum);
   $('hi').textContent = 'Hallo ' + konto.name.split(' ')[0];
-  $('sub').textContent = meine.length ? `Du hast ${meine.length} offene ${meine.length === 1 ? 'Aufgabe' : 'Aufgaben'}.` : 'Bei dir ist nichts offen. Danke!';
+  $('sub').replaceChildren(...(meine.length ? [el('b', '', meine.length), meine.length === 1 ? ' offene Aufgabe' : ' offene Aufgaben'] : ['Bei dir ist nichts offen. Danke!']));
   $('nav').replaceChildren(...[['meine', 'Meine'], ['alle', 'Alle'], ['beschluesse', 'Beschlüsse']].map(([k, n]) => { const b = knopf(n, '', () => { tab = k; zeichne(); }); b.setAttribute('aria-pressed', k === tab); return b; }));
   const ul = el('ul');
   if (tab === 'beschluesse') for (const b of punkte.filter(p => p.typ === 'Beschluss').sort((a, b) => b.seit.localeCompare(a.seit))) { const li = el('li'); li.append(el('div', 'w', b.was), el('div', 'm', b.seit ? 'vom ' + datum(b.seit) : '')); ul.append(li); }
