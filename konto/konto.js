@@ -5,6 +5,7 @@ const EINTRAG = {
   mandant: '2c0a42be-d94b-4253-9743-d5a6f4443e68',
   liste: 'https://graph.microsoft.com/v1.0/sites/fsvzoebingen.sharepoint.com,54b6090b-0efe-402e-9fbd-597e4fbb75d5,5102a63d-0c83-4ad2-84fc-7726cc812787/lists/4baf60f5-dbda-4fcc-9688-c7c13c7f0e4d',
 };
+EINTRAG.sitzungen = EINTRAG.liste.replace(/[^/]+$/, '71dac0ce-e499-48f6-85d1-be71a8595e71');
 const RECHTE = ['https://graph.microsoft.com/Lists.SelectedOperations.Selected'];
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -16,6 +17,7 @@ const speicher = { lies: k => { try { return localStorage.getItem(k); } catch { 
 
 const STATUS = { 'Erledigt': 'erledigt', 'Bin dran': 'in Arbeit' }; // „Brauche Hilfe“ lässt den Status, wie er ist
 let msalApp, konto, punkte = [], geladen = null, tab = 'meine';
+let sitzungen = null, termin = {}; // sitzungen bleibt null, solange die Seite die Sitzungsliste nicht lesen darf
 const meldungen = new Map(); // je Aufgabe: was die Seite gerade dazu anzeigt
 
 class Fehler extends Error { constructor(status) { super('Status ' + status); this.status = status; } }
@@ -43,11 +45,18 @@ async function graph(url, optionen = {}) {
 const punkt = i => { const f = i.fields; return { nr: i.id, etag: i.eTag, id: f.field_2, typ: f.field_1, was: f.Title ?? '', wer: f.field_3 ?? '', status: f.field_4 || 'offen', bis: tag(f.field_6), seit: tag(f.field_7), kommentar: f.field_9 ?? '' }; };
 const FELDER = '$expand=fields($select=Title,field_1,field_2,field_3,field_4,field_6,field_7,field_9)';
 
-async function laden() {
-  let url = `${EINTRAG.liste}/items?${FELDER}&$top=500`;
+async function holeAlle(url) {
   const alle = [];
-  while (url) { const r = await graph(url); alle.push(...r.value.map(punkt)); url = r['@odata.nextLink']; }
-  punkte = alle; geladen = new Date(); zeichne();
+  while (url) { const r = await graph(url); alle.push(...r.value); url = r['@odata.nextLink']; }
+  return alle;
+}
+
+const holeSitzungen = async () => (await holeAlle(`${EINTRAG.sitzungen}/items?$expand=fields($select=Title,field_1,field_2,field_3)&$top=500`))
+  .map(i => ({ nr: i.id, etag: i.eTag, titel: i.fields.Title ?? '', id: i.fields.field_1 ?? '', am: tag(i.fields.field_2), gremium: i.fields.field_3 }));
+
+async function laden() {
+  const [auf, sitz] = await Promise.all([holeAlle(`${EINTRAG.liste}/items?${FELDER}&$top=500`), holeSitzungen().catch(() => sitzungen)]);
+  punkte = auf.map(punkt); sitzungen = sitz; geladen = new Date(); zeichne();
 }
 
 const schreibe = (p, felder) => graph(`${EINTRAG.liste}/items/${p.nr}/fields`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'If-Match': p.etag }, body: JSON.stringify(felder) });
@@ -71,6 +80,51 @@ async function zurueck(nr) {
   meldungen.set(nr, { art: 'laeuft' }); zeichne();
   try { await schreibe({ nr, etag: m.etag }, m.vorher); meldungen.delete(nr); await laden(); }
   catch (e) { meldungen.set(nr, { art: 'fehler', text: e.status === 412 ? 'Die Aufgabe wurde inzwischen geändert und lässt sich hier nicht mehr zurücksetzen.' : fehlertext(e) }); zeichne(); }
+}
+
+const naechste = () => sitzungen.filter(s => s.gremium === 'Ausschuss' && s.am >= inBerlin(new Date())).sort((a, b) => a.am.localeCompare(b.am))[0];
+// Mitternacht in Berlin, so speichert die Liste ein Datum ohne Uhrzeit.
+const mitternacht = t => ['+01:00', '+02:00'].map(z => new Date(`${t}T00:00:00${z}`)).find(d => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' }).format(d) === t + ' 00:00').toISOString();
+
+async function speichereTermin() {
+  const am = termin.wert, vorher = termin.vorher;
+  if (!am || am < inBerlin(new Date())) { termin.fehler = 'Bitte wähle ein Datum ab heute.'; zeichne(); return; }
+  termin = { art: 'laeuft' }; zeichne();
+  try {
+    sitzungen = await holeSitzungen();
+    const s = naechste();
+    if (s?.etag !== vorher?.etag) { termin = { fehler: 'Das Datum wurde gerade von jemand anderem geändert. Bitte schau noch einmal.' }; zeichne(); return; }
+    const jahr = am.slice(0, 4), nummer = Math.max(0, ...sitzungen.map(x => +/^S-(\d{1,4})$/.exec(x.id)?.[1] || 0)) + 1;
+    const titel = `${sitzungen.filter(x => x !== s && x.gremium === 'Ausschuss' && x.am.startsWith(jahr)).length + 1}. Ausschusssitzung ${jahr}`;
+    const felder = { field_2: mitternacht(am) }, senden = (url, method, body, mehr) => graph(url, { method, headers: { 'Content-Type': 'application/json', ...mehr }, body: JSON.stringify(body) });
+    if (s) await senden(`${EINTRAG.sitzungen}/items/${s.nr}/fields`, 'PATCH', s.am.startsWith(jahr) ? felder : { ...felder, Title: titel }, { 'If-Match': s.etag });
+    else await senden(`${EINTRAG.sitzungen}/items`, 'POST', { fields: { ...felder, Title: titel, field_1: 'S-' + nummer, field_3: 'Ausschuss' } });
+    sitzungen = await holeSitzungen(); termin = { gut: true };
+  } catch (e) {
+    termin = { art: 'eingabe', wert: am, vorher, fehler: e.status === 403 || e.status === 404 ? 'Dein Konto darf hier nichts eintragen. Bitte melde dich bei der Betreuung.' : 'Das hat nicht geklappt. Das Datum ist nicht eingetragen. Bitte versuche es noch einmal.' };
+  }
+  zeichne();
+}
+
+function terminkarte() {
+  const s = naechste(), k = el('section', 'termin');
+  k.append(el('h2', '', 'Nächste Sitzung'));
+  if (termin.art === 'laeuft') { k.append(el('p', '', 'Wird eingetragen …')); return k; }
+  if (termin.fehler) { const f = el('p', 'warnung', termin.fehler); f.setAttribute('role', 'alert'); k.append(f); }
+  if (termin.art === 'eingabe') {
+    const l = el('label', '', 'Datum der Sitzung'), i = el('input');
+    i.type = 'date'; i.min = inBerlin(new Date()); i.value = termin.wert; i.oninput = () => { termin.wert = i.value; };
+    l.append(i);
+    const r = el('div', 'row'); r.append(knopf('Speichern', 'p', speichereTermin), knopf('Abbrechen', '', () => { termin = {}; zeichne(); }));
+    k.append(l, r); return k;
+  }
+  if (s) {
+    const tage = Math.round((Date.parse(s.am) - Date.parse(inBerlin(new Date()))) / 864e5);
+    k.append(el('p', 'wann', new Date(s.am + 'T12:00Z').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })), el('p', '', tage === 0 ? 'Heute!' : tage === 1 ? 'Morgen!' : `Noch ${tage} Tage`));
+  } else k.append(el('p', '', 'Es ist noch kein Datum eingetragen.'));
+  if (termin.gut) { const g = el('p', '', 'Das Datum ist eingetragen. Danke!'); g.setAttribute('role', 'status'); k.append(g); }
+  k.append(knopf(s ? 'Datum ändern' : 'Datum eintragen', 'text', () => { termin = { art: 'eingabe', wert: s?.am ?? '', vorher: s }; zeichne(); document.querySelector('.termin input').focus(); }));
+  return k;
 }
 
 function fehlertext(e) {
@@ -125,7 +179,7 @@ function zeichne() {
   const ul = el('ul');
   if (tab === 'beschluesse') for (const b of punkte.filter(p => p.typ === 'Beschluss').sort((a, b) => b.seit.localeCompare(a.seit))) { const li = el('li'); li.append(el('div', 'w', b.was), el('div', 'm', b.seit ? 'vom ' + datum(b.seit) : '')); ul.append(li); }
   else ul.append(...(tab === 'meine' ? gezeigt : alle).map(p => zeile(p, tab === 'meine')));
-  $('app').replaceChildren(ul, el('p', 'm', 'Stand: ' + geladen.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ' Uhr'));
+  $('app').replaceChildren(...(sitzungen ? [terminkarte()] : []), ul, el('p', 'm', 'Stand: ' + geladen.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ' Uhr'));
 }
 
 function hinweis(text, knopfText, tun) {
@@ -153,6 +207,6 @@ async function start() {
   if (!konto) { hinweis('Bitte melde dich einmal mit deinem Vereinskonto an.', 'Anmelden', () => msalApp.loginRedirect({ scopes: RECHTE, ...(mail ? { loginHint: mail } : {}) })); return; }
   speicher.setze('fsv-mail', konto.username);
   await ladeOderSage();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ![...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !termin.art && ![...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
 }
 start().catch(() => hinweis('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.', 'Noch einmal versuchen', () => location.reload()));
