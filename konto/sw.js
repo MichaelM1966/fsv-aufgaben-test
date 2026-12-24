@@ -3,7 +3,7 @@ addEventListener('install', () => skipWaiting());
 addEventListener('activate', e => e.waitUntil(clients.claim()));
 addEventListener('push', e => {
   const n = e.data?.json() ?? {};
-  e.waitUntil(registration.showNotification(n.titel ?? 'FSV Aufgaben', { body: n.text ?? '', tag: n.kennung, icon: 'symbol-192.png', lang: 'de' }));
+  e.waitUntil(registration.showNotification(n.titel ?? 'FSV Aufgaben', { body: n.text ?? '', tag: n.kennung, icon: 'symbol-192.png?v=3', lang: 'de' }));
 });
 addEventListener('notificationclick', e => {
   e.notification.close();

@@ -1,12 +1,12 @@
-/* Nur Vereinsfarben Schwarz-Weiß, kein Grün. Schrift: Barlow Condensed (SIL Open Font License) */
+/* Schwarz-Weiß wie das Wappen, dazu Goldgelb, kein Grün. Schrift: Barlow Condensed (SIL Open Font License) */
 @font-face{font-family:Trikot;src:url(trikot.woff2) format("woff2");font-weight:800;font-style:italic;font-display:swap}
-:root{color-scheme:light dark;--bg:light-dark(#f0f0f0,#141414);--karte:light-dark(#fff,#202020);--ink:light-dark(#111,#f5f5f5);--mut:light-dark(#525252,#bababa);--line:light-dark(#d6d6d6,#3a3a3a);--knopf:light-dark(#111,#fff);--aufknopf:light-dark(#fff,#111);--rot:#c8102e;--titel:Trikot,"Arial Narrow",system-ui,sans-serif}
+:root{color-scheme:light dark;--bg:light-dark(#f0f0f0,#141414);--karte:light-dark(#fff,#202020);--ink:light-dark(#111,#f5f5f5);--mut:light-dark(#525252,#bababa);--line:light-dark(#d6d6d6,#3a3a3a);--knopf:light-dark(#111,#fff);--aufknopf:light-dark(#fff,#111);--rot:#c8102e;--gold:#ffc61a;--titel:Trikot,"Arial Narrow",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,Arial,sans-serif}
 .in{max-width:720px;margin:auto;padding-inline:16px}
 :focus-visible{outline:3px solid #ff8a00;outline-offset:2px}
 
-header{position:relative;overflow:hidden;background:#0a0a0a;color:#fff;padding-top:14px}
+header{position:relative;overflow:hidden;background:#0a0a0a;color:#fff;padding-top:14px;border-bottom:4px solid var(--gold)}
 header .in{position:relative}
 .wappen{position:absolute;right:max(16px,calc(50% - 344px));top:16px;width:clamp(112px,34vw,150px)}
 .feld{position:absolute;right:max(calc(16px + clamp(112px,34vw,150px)*.72),calc(50% - 236px));top:calc(16px + clamp(112px,34vw,150px)*.78);width:clamp(48px,14vw,62px);aspect-ratio:1}
@@ -14,10 +14,10 @@ header .in{position:relative}
 .demo{margin:0 0 22px;font-size:14px;max-width:50%}
 h1{margin:0;padding-right:150px;font:italic 800 clamp(42px,12.6vw,68px)/.9 var(--titel);text-transform:uppercase;overflow-wrap:anywhere}
 #sub{margin:14px 0 22px;padding-right:90px;font-weight:600;line-height:1.35}
-#sub b{display:inline-block;margin-right:4px;padding:3px 12px 1px;border-radius:6px;background:#fff;color:#111;font:italic 800 32px/1.1 var(--titel);vertical-align:-5px}
+#sub b{display:inline-block;margin-right:4px;padding:3px 12px 1px;border-radius:6px;background:var(--gold);color:#111;font:italic 800 32px/1.1 var(--titel);vertical-align:-5px}
 nav{display:flex;gap:6px}
 nav button{flex:auto;min-height:50px;border:0;border-radius:12px 12px 0 0;background:#4c4c4c;color:#fff;padding:0;font:italic 800 clamp(18px,5.4vw,21px)/1 var(--titel);cursor:pointer}
-nav button[aria-pressed=true]{background:light-dark(#f0f0f0,#fff);color:#111}
+nav button[aria-pressed=true]{background:var(--gold);color:#111}
 
 main{padding-block:16px 24px}
 footer{display:grid;gap:16px;padding-bottom:60px;color:var(--mut);font-size:16px}
@@ -37,13 +37,13 @@ li .text{margin-top:6px}
 .notiz{white-space:pre-line}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
 .row button{flex:1 1 130px;min-height:52px;padding:8px 12px;border:2px solid var(--knopf);border-radius:12px;background:none;color:var(--ink);font:600 17px system-ui,Arial,sans-serif;cursor:pointer}
-.row button.p{flex-basis:100%;background:var(--knopf);color:var(--aufknopf);font:italic 800 25px/1 var(--titel)}
+.row button.p{flex-basis:100%;border-color:var(--gold);background:var(--gold);color:#111;font:italic 800 25px/1 var(--titel)}
 button:active{transform:scale(.97)}
 .box{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--bg);font-size:16px}
-.tor{background:#111;color:#fff}
+.tor{background:var(--gold);color:#111}
 .tor strong{display:block;font:italic 800 38px/1 var(--titel)}
 .termin{margin-bottom:16px;padding:14px 16px;border-radius:14px;background:#111;color:#fff;border:1px solid light-dark(#111,#5a5a5a)}
-.termin h2{margin:0;font:italic 800 22px/1 var(--titel)}
+.termin h2{margin:0;color:var(--gold);font:italic 800 22px/1 var(--titel)}
 .termin p{margin:6px 0 0}
 .termin .wo{font-size:18px;font-weight:600;overflow-wrap:anywhere}
 .termin .wann{font-size:20px;font-weight:700;line-height:1.3}
@@ -52,7 +52,7 @@ button:active{transform:scale(.97)}
 .neu{margin-bottom:16px}
 .neu:not(.offen) .row{margin-top:0}
 *+.neu{margin-top:22px}
-.ueberblick{padding:12px 16px;border-radius:14px;background:var(--karte);border:2px solid var(--knopf)}
+.ueberblick{padding:12px 16px;border-radius:14px;background:var(--karte);border:2px solid var(--gold)}
 .ueberblick h2{margin:0;font-size:22px}
 .ueberblick p{margin:6px 0 0;font-weight:600}
 .neu.offen{padding:14px 16px;border-radius:14px;background:var(--karte);border:2px solid var(--mut)}
@@ -62,7 +62,7 @@ button:active{transform:scale(.97)}
 .neu :is(input,select){display:block;width:100%;min-height:52px;margin-top:6px;padding:8px 12px;border:2px solid var(--mut);border-radius:10px;background:var(--karte);color:var(--ink);font:600 18px system-ui,Arial,sans-serif}
 .neu .warnung{padding:8px 12px;border-radius:10px;background:var(--rot);color:#fff;font-weight:600}
 .termin .row button{border-color:#fff;color:#fff}
-.termin .row button.p{background:#fff;color:#111}
+.termin .row button.p{border-color:var(--gold);background:var(--gold);color:#111}
 .termin .warnung{padding:8px 12px;border-radius:10px;background:var(--rot);font-weight:600}
 .text{display:block;min-height:44px;padding:0;border:0;background:none;color:inherit;font:600 16px system-ui,Arial,sans-serif;text-decoration:underline;cursor:pointer}
 textarea{display:block;width:100%;margin-top:8px;padding:10px;border:2px solid var(--mut);border-radius:10px;background:var(--karte);color:var(--ink);font:17px/1.4 system-ui,Arial,sans-serif}
