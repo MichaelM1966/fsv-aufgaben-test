@@ -54,8 +54,8 @@ async function holeAlle(url) {
   return alle;
 }
 
-const holeSitzungen = async () => (await holeAlle(`${EINTRAG.sitzungen}/items?$expand=fields($select=Title,field_1,field_2,field_3,Uhrzeit,Ort)&$top=500`))
-  .map(i => ({ nr: i.id, etag: i.eTag, titel: i.fields.Title ?? '', id: i.fields.field_1 ?? '', am: tag(i.fields.field_2), gremium: i.fields.field_3, zeit: i.fields.Uhrzeit ?? '', ort: i.fields.Ort ?? '' }));
+const holeSitzungen = async () => (await holeAlle(`${EINTRAG.sitzungen}/items?$expand=fields($select=Title,field_1,field_2,field_3,Uhrzeit,Ort,Tagesordnung)&$top=500`))
+  .map(i => ({ nr: i.id, etag: i.eTag, titel: i.fields.Title ?? '', id: i.fields.field_1 ?? '', am: tag(i.fields.field_2), gremium: i.fields.field_3, zeit: i.fields.Uhrzeit ?? '', ort: i.fields.Ort ?? '', ordnung: i.fields.Tagesordnung ?? '' }));
 
 async function laden() {
   const [auf, sitz] = await Promise.all([holeAlle(`${EINTRAG.liste}/items?${FELDER}&$top=500`), holeSitzungen().catch(() => sitzungen)]);
@@ -131,6 +131,9 @@ function terminkarte() {
     k.append(el('p', '', tage === 0 ? 'Heute!' : tage === 1 ? 'Morgen!' : `Noch ${tage} Tage`));
   } else k.append(el('p', '', 'Es ist noch keine Sitzung eingetragen.'));
   if (termin.gut) { const g = el('p', '', 'Die Sitzung ist eingetragen. Danke!'); g.setAttribute('role', 'status'); k.append(g); }
+  const n = themen().filter(p => !p.archiv).length, z = el('div', 'row');
+  z.append(knopf(topZeilen(s).length ? 'Tagesordnung ansehen' : 'Sitzung vorbereiten' + (n ? ` (${n} ${n === 1 ? 'Punkt' : 'Punkte'})` : ''), 'p', () => { zeige('sitzung'); scrollTo(0, 0); }));
+  k.append(z);
   k.append(knopf(s ? 'Sitzung ändern' : 'Sitzung eintragen', 'text', () => { termin = { art: 'eingabe', am: s?.am ?? '', zeit: s?.zeit ?? '', ort: (s ?? letzte())?.ort ?? '', vorher: s }; zeichne(); document.querySelector('.termin input').focus(); }));
   return k;
 }
@@ -164,13 +167,13 @@ async function archiviereViele(nummern, wert) {
   sammel = { art: 'da', wert, gut, fehler }; await laden().catch(zeichne);
 }
 
-function archivknopf(p) {
+function archivknopf(p, weg = 'Archivieren', text = 'Liegt jetzt im Archiv.') {
   const e = eben.get(p.nr);
   if (e?.art === 'laeuft') return el('div', 'box', 'Einen Moment …');
-  if (e?.art === 'da' && e.wert === p.archiv) { const b = el('div', 'box', p.archiv ? 'Liegt jetzt im Archiv.' : 'Ist wieder da.'); b.setAttribute('role', 'status'); b.append(knopf('Rückgängig', 'text', () => archiviere(p.nr, !p.archiv))); return b; }
+  if (e?.art === 'da' && e.wert === p.archiv) { const b = el('div', 'box', p.archiv ? text : 'Ist wieder da.'); b.setAttribute('role', 'status'); b.append(knopf('Rückgängig', 'text', () => archiviere(p.nr, !p.archiv))); return b; }
   const d = el('div');
   if (e?.art === 'fehler') { const b = el('div', 'box', e.text); b.setAttribute('role', 'alert'); d.append(b); }
-  d.append(knopf(p.archiv ? 'Zurückholen' : 'Archivieren', 'text', () => archiviere(p.nr, !p.archiv)));
+  d.append(knopf(p.archiv ? 'Zurückholen' : weg, 'text', () => archiviere(p.nr, !p.archiv)));
   return d;
 }
 
@@ -193,14 +196,14 @@ async function neuStart(typ) {
 }
 
 async function neuSpeichern() {
-  const { typ, wer, bis } = neu, was = neu.was.trim().replace(/\s*\n\s*/g, ' '), heute = inBerlin(new Date()), info = typ === 'Info';
-  const fehlt = !was ? (info ? 'Bitte schreib kurz, worum es geht.' : 'Bitte schreib kurz, was zu tun ist.') : bis && bis < heute ? 'Bitte wähle ein Datum ab heute.' : '';
+  const { typ, wer, bis } = neu, was = neu.was.trim().replace(/\s*\n\s*/g, ' '), heute = inBerlin(new Date()), info = typ === 'Info', thema = typ === 'Thema';
+  const fehlt = !was ? (info || thema ? 'Bitte schreib kurz, worum es geht.' : 'Bitte schreib kurz, was zu tun ist.') : bis && bis < heute ? 'Bitte wähle ein Datum ab heute.' : '';
   if (fehlt) { neu.fehler = fehlt; zeichne(); return; }
   const eingabe = { ...neu, fehler: '' }; neu = { art: 'laeuft', typ }; zeichne();
   try {
     await laden(); // damit die nächste Nummer stimmt
-    const b = info ? 'I' : 'T', nummer = Math.max(0, ...punkte.map(p => +new RegExp(`^${b}-(\\d{1,5})$`).exec(p.id ?? '')?.[1] || 0)) + 1, id = b + '-' + String(nummer).padStart(2, '0');
-    const fields = { Title: was, field_1: typ, field_2: id, field_7: mitternacht(heute), field_9: `${datum(heute)} ${konto.name}: Angelegt`, ...(bis ? { field_6: mitternacht(bis) } : {}), ...(info ? {} : { field_4: 'offen', ...(wer ? { field_3: wer } : {}) }) };
+    const b = info ? 'I' : thema ? 'P' : 'T', nummer = Math.max(0, ...punkte.map(p => +new RegExp(`^${b}-(\\d{1,5})$`).exec(p.id ?? '')?.[1] || 0)) + 1, id = b + '-' + String(nummer).padStart(2, '0');
+    const fields = { Title: was, field_1: typ, field_2: id, field_7: mitternacht(heute), field_9: `${datum(heute)} ${konto.name}: Angelegt`, ...(bis ? { field_6: mitternacht(bis) } : {}), ...(info ? {} : thema ? { field_3: konto.name } : { field_4: 'offen', ...(wer ? { field_3: wer } : {}) }) };
     const da = await graph(EINTRAG.liste + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
     neu = { art: 'da', typ, nr: da.id, wer };
     await laden().catch(zeichne);
@@ -224,24 +227,156 @@ function neubereich(typ) {
     else r.append(knopf('Neu', 'p', () => { neu = { art: 'wahl' }; zeichne(); document.querySelector('.neu button').focus(); }));
     d.append(r); return d;
   }
-  const info = typ === 'Info';
-  if (neu.typ !== typ || !neu.art) { const r = el('div', 'row'); r.append(knopf(info ? 'Neue Info' : 'Neue Aufgabe', '', () => neuStart(typ))); d.append(r); return d; }
+  const info = typ === 'Info', thema = typ === 'Thema', kopf = info ? 'Neue Info' : thema ? 'Neuer Punkt' : 'Neue Aufgabe';
+  if (neu.typ !== typ || !neu.art) { const r = el('div', 'row'); r.append(knopf(kopf, thema ? 'p' : '', () => neuStart(typ))); d.append(r); return d; }
   d.classList.add('offen');
   if (neu.art === 'laeuft') { d.append('Einen Moment …'); return d; }
   if (neu.fehler) { const f = el('p', 'warnung', neu.fehler); f.setAttribute('role', 'alert'); d.append(f); }
   if (neu.art === 'da') {
-    const b = el('p', '', info ? 'Die Info ist eingetragen. Danke!' : neu.wer && neu.wer !== konto.name ? `Die Aufgabe für ${neu.wer} ist angelegt. Du findest sie unter „Alle“.` : neu.wer === '' ? 'Die Aufgabe ist angelegt. Du findest sie unter „Alle“.' : 'Die Aufgabe ist angelegt.');
-    b.setAttribute('role', 'status'); d.append(b, knopf('Rückgängig', 'text', neuZurueck), knopf(info ? 'Noch eine Info' : 'Noch eine Aufgabe', 'text', () => neuStart(typ))); return d;
+    const b = el('p', '', info ? 'Die Info ist eingetragen. Danke!' : thema ? 'Dein Punkt ist eingetragen. Danke!' : neu.wer && neu.wer !== konto.name ? `Die Aufgabe für ${neu.wer} ist angelegt. Du findest sie unter „Alle“.` : neu.wer === '' ? 'Die Aufgabe ist angelegt. Du findest sie unter „Alle“.' : 'Die Aufgabe ist angelegt.');
+    b.setAttribute('role', 'status'); d.append(b, knopf('Rückgängig', 'text', neuZurueck), knopf(info ? 'Noch eine Info' : thema ? 'Noch ein Punkt' : 'Noch eine Aufgabe', 'text', () => neuStart(typ))); return d;
   }
-  d.append(el('h2', '', info ? 'Neue Info' : 'Neue Aufgabe'));
+  d.append(el('h2', '', kopf));
   const feld = (name, e, k) => { const l = el('label', '', name); e.value = neu[k]; e.oninput = () => { neu[k] = e.value; }; l.append(e); d.append(l); return e; };
-  const t = feld(info ? 'Was sollen alle wissen?' : 'Was ist zu tun?', el('textarea'), 'was'); t.rows = 2; t.maxLength = 255;
+  const t = feld(info ? 'Was sollen alle wissen?' : thema ? 'Was möchtest du besprechen?' : 'Was ist zu tun?', el('textarea'), 'was'); t.rows = 2; t.maxLength = 255;
   if (info) t.placeholder = 'Zum Beispiel: Vereinsheim belegt';
+  else if (thema) t.placeholder = 'Zum Beispiel: Neue Trikots für die Jugend';
   else { const s = el('select'); s.append(...['', ...personen].map(n => { const o = el('option', '', n || 'noch niemand'); o.value = n; return o; })); feld('Wer kümmert sich?', s, 'wer'); }
-  const i = el('input'); i.type = 'date'; i.min = inBerlin(new Date()); feld(info ? 'An welchem Tag? (freiwillig)' : 'Bis wann? (freiwillig)', i, 'bis');
+  if (!thema) { const i = el('input'); i.type = 'date'; i.min = inBerlin(new Date()); feld(info ? 'An welchem Tag? (freiwillig)' : 'Bis wann? (freiwillig)', i, 'bis'); }
   const r = el('div', 'row'); r.append(knopf('Speichern', 'p', neuSpeichern), knopf('Abbrechen', '', () => { neu = {}; zeichne(); })); d.append(r);
   return d;
 }
+
+// Sitzung vorbereiten: Alle tragen Punkte ein (Typ „Thema“, Nummer mit „P-“). Die Leitung ordnet sie und gibt die Tagesordnung frei.
+// Die freigegebene Tagesordnung steht als Text bei der Sitzung. Ein Punkt gilt als vergeben, wenn er dort als Zeile vorkommt.
+// Aufbau wie in den bisherigen Einladungen: fester erster Punkt, am Ende „Verschiedenes“ mit a, b, c.
+const ERSTER = 'Bericht und Informationen der 1. Vorsitzenden: Sport, Finanzen, Verwaltung', LETZTER = 'Verschiedenes';
+let vorb = {}, plan = { folge: [], wohin: {} }; // wohin: 'klein' = unter Verschiedenes, 'spaeter' = nicht in dieser Sitzung
+try { plan = { ...plan, ...JSON.parse(speicher.lies('fsv-plan')) }; } catch {}
+const leitet = () => konto.localAccountId === EINTRAG.leitung;
+const topZeilen = s => (s?.ordnung ?? '').split(/\r?\n/).map(z => z.trim()).filter(Boolean);
+const ohneNummer = z => z.replace(/^(\d+|[a-z]+)\. /, '');
+const vergebenAn = p => (sitzungen ?? []).find(s => topZeilen(s).map(ohneNummer).includes(p.was.trim()));
+const themen = () => punkte.filter(p => p.typ === 'Thema' && (!p.archiv || eben.has(p.nr)) && !vergebenAn(p)).sort((a, b) => {
+  const i = x => { const n = plan.folge.indexOf(x.nr); return n < 0 ? 1e9 : n; };
+  return i(a) - i(b) || +a.nr - +b.nr;
+});
+const merkePlan = () => speicher.setze('fsv-plan', JSON.stringify(plan));
+const langesDatum = t => new Date(t + 'T12:00Z').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const wohin = p => plan.wohin[p.nr] ?? 'gross';
+const gewaehlt = w => themen().filter(p => !p.archiv && wohin(p) === w);
+const buchstabe = i => i < 26 ? String.fromCharCode(97 + i) : 'z' + buchstabe(i - 26);
+
+function entwurf() {
+  const gross = [ERSTER, ...gewaehlt('gross').map(p => p.was.trim()), LETZTER];
+  return [...gross.map((z, i) => `${i + 1}. ${z}`), ...gewaehlt('klein').map((p, i) => `${buchstabe(i)}. ${p.was.trim()}`)];
+}
+
+// Zeigt „1. …“ als Hauptpunkte und „a. …“ eingerückt darunter.
+function ordnungsliste(zeilen) {
+  const ol = el('ol');
+  for (const z of zeilen) {
+    if (/^\d/.test(z) || !ol.lastChild) { ol.append(el('li', '', ohneNummer(z))); continue; }
+    let innen = ol.lastChild.querySelector('ol'); if (!innen) { innen = el('ol'); innen.type = 'a'; ol.lastChild.append(innen); }
+    innen.append(el('li', '', ohneNummer(z)));
+  }
+  return ol;
+}
+
+function einladung(s) {
+  const wo = !s.ort ? '' : s.ort === 'Vereinsheim' ? ' im Vereinsheim' : ', ' + s.ort;
+  const am = new Date(s.am + 'T12:00Z').toLocaleDateString('de-DE', { weekday: 'long', timeZone: 'UTC' }) + ', den ' + datum(s.am);
+  return ['An alle Ausschussmitglieder', '', `Einladung zu unserer ${s.titel}:`, `${am}${s.zeit ? ' um ' + s.zeit + ' Uhr' : ''}${wo}`, '', 'Tagesordnungspunkte:',
+    ...topZeilen(s).map(z => /^\d/.test(z) ? z : '   ' + z), '', 'Bitte vollzählig und pünktlich erscheinen! Wer nicht kommen kann, bitte absagen!', '', 'Mit sportlichem Gruß', konto.name].join('\n');
+}
+
+const vorbFehler = e => e.status === 412 ? 'Das wurde gerade von jemand anderem geändert. Bitte schau noch einmal.' : e.status === 403 || e.status === 404 ? 'Dein Konto darf hier nichts ändern. Bitte melde dich bei der Betreuung.' : 'Das hat nicht geklappt. Bitte versuche es noch einmal.';
+
+async function setzeOrdnung(s, zeilen) {
+  vorb = { art: 'laeuft' }; zeichne();
+  try {
+    await graph(`${EINTRAG.sitzungen}/items/${s.nr}/fields`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'If-Match': s.etag }, body: JSON.stringify({ Tagesordnung: zeilen.join('\n') || null }) });
+    vorb = {}; await laden();
+  } catch (e) { await laden().catch(() => {}); vorb = { fehler: vorbFehler(e) }; zeichne(); }
+}
+
+async function speichereThema(p) {
+  const was = vorb.was.trim().replace(/\s*\n\s*/g, ' ');
+  if (!was) { vorb.fehler = 'Bitte schreib kurz, worum es geht.'; zeichne(); return; }
+  const eingabe = vorb; vorb = { art: 'laeuft' }; zeichne();
+  try { await schreibe(p, { Title: was }); vorb = {}; await laden(); }
+  catch (e) { vorb = { ...eingabe, fehler: vorbFehler(e) }; if (e.status === 412) { vorb = { fehler: vorbFehler(e) }; await laden().catch(() => {}); } zeichne(); }
+}
+
+function schiebe(p, um) {
+  const w = wohin(p), f = gewaehlt(w).map(x => x.nr), i = f.indexOf(p.nr); [f[i], f[i + um]] = [f[i + um], f[i]];
+  plan.folge = [...f, ...themen().map(x => x.nr).filter(n => !f.includes(n))]; merkePlan(); zeichne();
+  const li = document.querySelector(`[data-nr="${p.nr}"]`), b = li?.querySelectorAll('.pfeil'); [...(b ?? [])].sort((x, y) => (x.dataset.um == um ? 0 : 1) - (y.dataset.um == um ? 0 : 1)).find(x => !x.disabled)?.focus();
+}
+
+function themenzeile(p, stelle, anzahl) {
+  const li = el('li'); li.dataset.nr = p.nr;
+  if (vorb.art === 'aendern' && vorb.nr === p.nr) {
+    const l = el('label', '', 'Punkt ändern'), t = el('textarea'); t.rows = 2; t.maxLength = 255; t.value = vorb.was; t.oninput = () => { vorb.was = t.value; }; l.append(t);
+    const r = el('div', 'row'); r.append(knopf('Speichern', 'p', () => speichereThema(p)), knopf('Abbrechen', '', () => { vorb = {}; zeichne(); })); li.append(l, r); return li;
+  }
+  li.append(el('div', 'w', p.was), el('div', 'm', 'von ' + (p.wer || 'unbekannt')));
+  const darf = leitet() || p.wer === konto.name, r = el('div', 'links');
+  if (stelle != null && anzahl > 1) for (const [um, z, n] of [[-1, '↑', 'nach oben'], [1, '↓', 'nach unten']]) {
+    const b = knopf(z, 'pfeil', () => schiebe(p, um)); b.dataset.um = um; b.disabled = stelle + um < 0 || stelle + um >= anzahl; b.setAttribute('aria-label', `„${p.was}“ ${n}`); r.append(b);
+  }
+  if (darf && !p.archiv) r.append(knopf('Ändern', 'text', () => { vorb = { art: 'aendern', nr: p.nr, was: p.was }; zeichne(); document.querySelector('li textarea').focus(); }));
+  if (darf || eben.has(p.nr)) r.append(archivknopf(p, 'Entfernen', 'Der Punkt ist entfernt und liegt im Archiv.'));
+  if (stelle !== undefined && !p.archiv) {
+    const l = el('label', 'wohin', 'Wohin damit?'), w = el('select');
+    w.append(...[['gross', 'Eigener Tagesordnungspunkt'], ['klein', 'Unter „Verschiedenes“'], ['spaeter', 'Erst in einer späteren Sitzung']].map(([k, n]) => { const o = el('option', '', n); o.value = k; return o; }));
+    w.value = wohin(p); w.onchange = () => { plan.wohin[p.nr] = w.value; merkePlan(); zeichne(); document.querySelector(`[data-nr="${p.nr}"] select`)?.focus(); }; l.append(w); li.append(l);
+  }
+  if (r.childNodes.length) li.append(r);
+  return li;
+}
+
+function vorbereiten() {
+  const s = sitzungen && naechste(), alle = themen(), aus = [knopf('Zurück', 'text', () => { zeige('start'); scrollTo(0, 0); }), el('h2', 'gross', 'Sitzung vorbereiten')];
+  const ul = zeilen => { const u = el('ul'); u.append(...zeilen); return u; };
+  aus.push(el('p', '', s ? [langesDatum(s.am), s.zeit && s.zeit + ' Uhr', s.ort].filter(Boolean).join(' · ') : 'Es ist noch keine Sitzung eingetragen. Punkte kannst du trotzdem schon sammeln.'));
+  if (s && plan.sitzung !== s.nr) { // Neue Sitzung: Was zurückgestellt war, ist wieder dabei.
+    if (plan.sitzung) plan.wohin = Object.fromEntries(Object.entries(plan.wohin).filter(([, w]) => w !== 'spaeter'));
+    plan.sitzung = s.nr; merkePlan();
+  }
+  if (vorb.fehler) { const f = el('p', 'warnung', vorb.fehler); f.setAttribute('role', 'alert'); aus.push(f); }
+  if (vorb.art === 'laeuft') { aus.push(el('div', 'box', 'Einen Moment …')); return aus; }
+  const fertig = !!topZeilen(s).length;
+  if (fertig) {
+    const k = el('section', 'ordnung'); k.append(el('h2', '', 'Tagesordnung'), ordnungsliste(topZeilen(s)));
+    if (leitet()) {
+      const r = el('div', 'row');
+      r.append(knopf('Einladung kopieren', 'p', async () => { try { await navigator.clipboard.writeText(einladung(s)); vorb = { gut: 'Die Einladung ist kopiert. Du kannst sie jetzt einfügen.' }; } catch { vorb = { fehler: 'Das Kopieren hat nicht geklappt.' }; } zeichne(); }));
+      if (navigator.share) r.append(knopf('Einladung teilen', '', () => navigator.share({ text: einladung(s) }).catch(() => {})));
+      r.append(knopf('Freigabe zurücknehmen', '', () => setzeOrdnung(s, [])));
+      k.append(r);
+      if (vorb.gut) { const g = el('p', '', vorb.gut); g.setAttribute('role', 'status'); k.append(g); }
+    }
+    aus.push(k);
+  } else aus.push(el('p', 'm', leitet() ? 'Ordne die Punkte und gib danach die Tagesordnung frei.' : 'Was sollen wir besprechen? Trag deine Punkte ein. Daraus entsteht die Tagesordnung.'));
+  aus.push(neubereich('Thema'));
+  if (leitet() && !fertig) {
+    for (const [w, n] of [['gross', 'Eigene Tagesordnungspunkte'], ['klein', 'Unter „Verschiedenes“'], ['spaeter', 'Für später']]) {
+      const teil = alle.filter(p => wohin(p) === w), echte = gewaehlt(w); if (!teil.length) continue;
+      aus.push(el('h2', '', n), ul(teil.map(p => { const i = echte.indexOf(p); return themenzeile(p, i < 0 || w === 'spaeter' ? null : i, echte.length); })));
+    }
+    if (!alle.length) aus.push(el('p', '', 'Noch hat niemand einen Punkt eingetragen.'));
+    const k = el('section', 'ordnung'), zeilen = entwurf();
+    k.append(el('h2', '', 'So sieht die Tagesordnung aus'), ordnungsliste(zeilen));
+    if (s) { const r = el('div', 'row'); r.append(knopf('Tagesordnung freigeben', 'p', () => setzeOrdnung(s, zeilen))); k.append(r); } else k.append(el('p', '', 'Zum Freigeben fehlt noch der Termin. Trag ihn auf der Startseite ein.'));
+    aus.push(k);
+  } else if (alle.length) aus.push(el('h2', '', fertig ? 'Noch nicht auf der Tagesordnung' : 'Eingereichte Punkte'), ul(alle.map(p => themenzeile(p))));
+  else if (!fertig) aus.push(el('p', '', 'Noch hat niemand einen Punkt eingetragen.'));
+  return aus;
+}
+
+const erledigtesThema = p => p.typ === 'Thema' && (vergebenAn(p)?.am ?? '9') < inBerlin(new Date());
+function altesThema(p) { const li = el('li'), s = vergebenAn(p); li.append(el('div', 'w', p.was), el('div', 'm', `von ${p.wer || 'unbekannt'}${s ? ' · Sitzung am ' + datum(s.am) : ''}`)); if (!s || eben.has(p.nr)) li.append(archivknopf(p)); return li; }
 
 function ueberblick(alle) {
   const spaet = alle.filter(vorbei).length, hilfe = alle.filter(brauchtHilfe).length;
@@ -323,7 +458,7 @@ function zeile(p, meine) {
 }
 
 function zeige(k) {
-  tab = k; eben.clear(); if (sammel.art !== 'laeuft') sammel = {};
+  tab = k; eben.clear(); if (vorb.art !== 'laeuft') vorb = {}; if (sammel.art !== 'laeuft') sammel = {};
   if (neu.art !== 'laeuft') neu = {};
   zeichne();
 }
@@ -339,7 +474,7 @@ function zeichne() {
   const gezeigt = punkte.filter(p => p.wer === konto.name && p.typ === 'Aufgabe' && !p.archiv && (offen(p) || meldungen.has(p.nr))).sort(nachDatum);
   $('hi').textContent = 'Hallo ' + konto.name.split(' ')[0];
   $('sub').replaceChildren(...(meine.length ? [el('b', '', meine.length), meine.length === 1 ? ' offene Aufgabe' : ' offene Aufgaben'] : ['Bei dir ist nichts offen. Danke!']));
-  $('nav').replaceChildren(...[['start', 'Start'], ['alle', 'Alle'], ['infos', 'Infos'], ['beschluesse', 'Beschlüsse']].map(([k, n]) => { const b = knopf(n, '', () => zeige(k)); b.setAttribute('aria-pressed', k === tab); return b; }));
+  $('nav').replaceChildren(...[['start', 'Start'], ['alle', 'Alle'], ['infos', 'Infos'], ['beschluesse', 'Beschlüsse']].map(([k, n]) => { const b = knopf(n, '', () => zeige(k)); b.setAttribute('aria-pressed', k === (tab === 'sitzung' ? 'start' : tab)); return b; }));
   const infos = punkte.filter(p => istInfo(p) && da(p) && (!vorbei(p) || eben.has(p.nr))).sort((a, b) => nachDatum(a, b) || nachSeit(a, b));
   if (tab === 'start') {
     const liste = (titel, zeilen) => { const u = el('ul'); u.append(...zeilen); return [el('h2', '', titel), u]; };
@@ -352,6 +487,7 @@ function zeichne() {
       neubereich(), stand());
     return;
   }
+  if (tab === 'sitzung') { $('app').replaceChildren(...vorbereiten(), stand()); return; }
   const ul = el('ul'), mehr = [];
   if (tab === 'infos') {
     ul.append(...infos.map(p => infozeile(p)));
@@ -359,10 +495,10 @@ function zeichne() {
   } else if (tab === 'beschluesse') ul.append(...punkte.filter(p => p.typ === 'Beschluss' && da(p)).sort(nachSeit).map(beschluss));
   else if (tab === 'archiv') {
     mehr.push(el('h2', 'gross', 'Archiv'));
-    const drin = punkte.filter(p => (['Aufgabe', 'Beschluss'].includes(p.typ) || istInfo(p)) && (p.archiv || eben.has(p.nr) || (istInfo(p) && vorbei(p)))).sort(nachSeit);
-    for (const [t, n] of [['Aufgabe', 'Aufgaben'], ['Beschluss', 'Beschlüsse'], ['Info', 'Infos']]) {
+    const drin = punkte.filter(p => (['Aufgabe', 'Beschluss', 'Thema'].includes(p.typ) || istInfo(p)) && (p.archiv || eben.has(p.nr) || (istInfo(p) && vorbei(p)) || erledigtesThema(p))).sort(nachSeit);
+    for (const [t, n] of [['Aufgabe', 'Aufgaben'], ['Beschluss', 'Beschlüsse'], ['Info', 'Infos'], ['Thema', 'Punkte für Sitzungen']]) {
       const teil = drin.filter(p => p.typ === t); if (!teil.length) continue;
-      const u = el('ul'); u.append(...teil.map(p => t === 'Beschluss' ? beschluss(p) : t === 'Info' ? infozeile(p) : zeile(p, false))); mehr.push(el('h2', '', n), u);
+      const u = el('ul'); u.append(...teil.map(p => t === 'Beschluss' ? beschluss(p) : t === 'Info' ? infozeile(p) : t === 'Thema' ? altesThema(p) : zeile(p, false))); mehr.push(el('h2', '', n), u);
     }
     if (!drin.length) mehr.push(el('p', '', 'Das Archiv ist leer.'));
   } else ul.append(...alle.map(p => zeile(p, false)));
@@ -469,6 +605,6 @@ async function start() {
   speicher.setze('fsv-mail', konto.username);
   await ladeOderSage();
   pushStart();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !termin.art && !sammel.art && !neu.art && ![...eben.values(), ...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !termin.art && !sammel.art && !neu.art && !vorb.art && ![...eben.values(), ...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
 }
 start().catch(() => hinweis('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.', 'Noch einmal versuchen', () => location.reload()));

@@ -59,13 +59,26 @@ button:active{transform:scale(.97)}
 .neu h2,h2.gross{margin:0;font:italic 800 22px/1 var(--titel)}
 .neu p{margin:0 0 6px}
 .neu label{display:block;margin-top:12px;font-weight:600}
-.neu :is(input,select){display:block;width:100%;min-height:52px;margin-top:6px;padding:8px 12px;border:2px solid var(--mut);border-radius:10px;background:var(--karte);color:var(--ink);font:600 18px system-ui,Arial,sans-serif}
+.neu :is(input,select),.wohin select{display:block;width:100%;min-height:52px;margin-top:6px;padding:8px 12px;border:2px solid var(--mut);border-radius:10px;background:var(--karte);color:var(--ink);font:600 18px system-ui,Arial,sans-serif}
 .neu .warnung{padding:8px 12px;border-radius:10px;background:var(--rot);color:#fff;font-weight:600}
 .termin .row button{border-color:#fff;color:#fff}
 .termin .row button.p{border-color:var(--gold);background:var(--gold);color:#111}
 .termin .warnung{padding:8px 12px;border-radius:10px;background:var(--rot);font-weight:600}
 .text{display:block;min-height:44px;padding:0;border:0;background:none;color:inherit;font:600 16px system-ui,Arial,sans-serif;text-decoration:underline;cursor:pointer}
 textarea{display:block;width:100%;margin-top:8px;padding:10px;border:2px solid var(--mut);border-radius:10px;background:var(--karte);color:var(--ink);font:17px/1.4 system-ui,Arial,sans-serif}
+.warnung{padding:8px 12px;border-radius:10px;background:var(--rot);color:#fff;font-weight:600}
+.links{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;margin-top:10px}
+.pfeil{width:52px;height:48px;border:2px solid var(--knopf);border-radius:12px;background:none;color:var(--ink);font:700 22px/1 system-ui,Arial,sans-serif;cursor:pointer}
+.pfeil:disabled{opacity:.3;cursor:default}
+.links .pfeil+.pfeil{margin-left:-10px}
+.links .box{margin-top:0}
+.ordnung{margin-top:22px;padding:14px 16px;border-radius:14px;background:var(--karte);border:2px solid var(--gold)}
+.ordnung h2{margin:0 0 8px}
+.ordnung ol{margin:0;padding-left:28px}
+.ordnung li{padding:5px 0 5px 4px;border:0;background:none;font-size:18px;overflow-wrap:anywhere}
+.ordnung ol ol{padding-left:22px;margin-top:4px}
+.wohin{display:block;margin-top:12px;font-weight:600}
+.ordnung li::marker{font-weight:700}
 @media(prefers-reduced-motion:no-preference){
 .feld{animation:rollen .9s cubic-bezier(.2,.8,.3,1)}
 .tor strong{animation:tor .45s cubic-bezier(.3,1.7,.5,1)}
