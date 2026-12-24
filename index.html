@@ -1,13 +1,14 @@
-<!DOCTYPE html>
-<html lang="de"><head><meta charset="utf-8">
-<title>FSV Aufgaben (Test)</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="stylesheet" href="app.css">
-</head><body>
-<header><div class="in"><p class="demo">Test mit erfundenen Namen und Aufgaben</p><h1 id="hi">FSV Aufgaben</h1><p id="sub" role="status">Einen Moment …</p><nav id="nav"></nav></div></header>
-<main class="in" id="app"></main>
-<script src="app.js"></script>
-</body></html>
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="robots" content="noindex">
+<title>FSV Aufgaben ist umgezogen</title>
+<p>Die App ist umgezogen: <a href="https://michaelm1966.github.io/fsv-aufgaben/">FSV Aufgaben öffnen</a></p>
+<script>
+// Der alte Empfänger für Mitteilungen wird abgemeldet, sonst kämen Erinnerungen doppelt.
+const weiter = () => location.replace('https://michaelm1966.github.io/fsv-aufgaben/' + location.hash);
+setTimeout(weiter, 3000);
+Promise.resolve(navigator.serviceWorker?.getRegistration()).then(r => r?.unregister()).catch(() => {}).then(weiter);
+</script>
+</html>
