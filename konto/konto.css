@@ -59,7 +59,7 @@ button:active{transform:scale(.97)}
 .neu h2,h2.gross{margin:0;font:italic 800 22px/1 var(--titel)}
 .neu p{margin:0 0 6px}
 .neu label{display:block;margin-top:12px;font-weight:600}
-.neu :is(input,select),.wohin select{display:block;width:100%;min-height:52px;margin-top:6px;padding:8px 12px;border:2px solid var(--mut);border-radius:10px;background:var(--karte);color:var(--ink);font:600 18px system-ui,Arial,sans-serif}
+.neu :is(input,select),.wohin :is(input,select){display:block;width:100%;min-height:52px;margin-top:6px;padding:8px 12px;border:2px solid var(--mut);border-radius:10px;background:var(--karte);color:var(--ink);font:600 18px system-ui,Arial,sans-serif}
 .neu .warnung{padding:8px 12px;border-radius:10px;background:var(--rot);color:#fff;font-weight:600}
 .termin .row button{border-color:#fff;color:#fff}
 .termin .row button.p{border-color:var(--gold);background:var(--gold);color:#111}

@@ -283,11 +283,66 @@ function ordnungsliste(zeilen) {
   return ol;
 }
 
-function einladung(s) {
+// Unterschrift und Verteiler stehen als ein Eintrag (Typ „Einstellung“) in der Liste, nicht im öffentlichen Quelltext.
+const briefEintrag = () => punkte.find(p => p.typ === 'Einstellung' && p.id === 'E-01');
+function briefdaten() {
+  const t = briefEintrag()?.kommentar ?? '', hol = n => new RegExp(`^${n}: *(.*)$`, 'm').exec(t)?.[1].trim() ?? '';
+  return { unterschrift: hol('Unterschrift') || konto.name, verteiler: hol('Verteiler').split(',').map(n => n.trim()).filter(Boolean) };
+}
+
+function brief(s) {
   const wo = !s.ort ? '' : /^(Vereinsheim|Bürgerstüble)$/.test(s.ort) ? ' im ' + s.ort : ', ' + s.ort;
   const am = new Date(s.am + 'T12:00Z').toLocaleDateString('de-DE', { weekday: 'long', timeZone: 'UTC' }) + ', den ' + datum(s.am);
-  return ['An alle Ausschussmitglieder', '', `Einladung zu unserer ${s.titel}:`, `${am}${s.zeit ? ' um ' + s.zeit + ' Uhr' : ''}${wo}`, '', 'Tagesordnungspunkte:',
-    ...topZeilen(s).map(z => /^\d/.test(z) ? z : '   ' + z), '', 'Bitte vollzählig und pünktlich erscheinen! Wer nicht kommen kann, bitte absagen!', '', 'Mit sportlichem Gruß', konto.name].join('\n');
+  return { titel: s.titel, termin: `${am}${s.zeit ? ' um ' + s.zeit + ' Uhr' : ''}${wo}`, briefdatum: datum(inBerlin(new Date())), top: topZeilen(s), ...briefdaten() };
+}
+
+function einladungstext(s) {
+  const d = brief(s);
+  return ['An alle Ausschussmitglieder', '', `Einladung zu unserer ${d.titel}:`, d.termin, '', 'Tagesordnungspunkte:', ...d.top.map(z => /^\d/.test(z) ? z : '   ' + z), '',
+    'Bitte vollzählig und pünktlich erscheinen! Wer nicht kommen kann, bitte absagen!', '', 'Mit sportlichem Gruß', d.unterschrift].join('\n');
+}
+
+async function einladungAls(art, s, teilen) {
+  try {
+    const blob = await Einladung[art](brief(s)), name = `Einladung Ausschusssitzung ${datum(s.am)}.${art === 'pdf' ? 'pdf' : 'docx'}`;
+    if (teilen) { await navigator.share({ files: [new File([blob], name, { type: blob.type })] }); return; }
+    const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    vorb = { gut: `„${name}“ ist gespeichert. Du findest die Datei bei deinen Downloads.` };
+  } catch (e) { if (e.name === 'AbortError') return; vorb = { fehler: 'Die Einladung konnte nicht erstellt werden. Bitte versuche es noch einmal.' }; }
+  zeichne();
+}
+const kannTeilen = (() => { try { return !!navigator.canShare?.({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] }); } catch { return false; } })();
+
+async function speichereBrief() {
+  const eingabe = vorb, sauber = t => t.replace(/\s+/g, ' ').trim();
+  const text = `Unterschrift: ${sauber(vorb.unterschrift)}\nVerteiler: ${vorb.verteiler.split(/[\n,]/).map(sauber).filter(Boolean).join(', ')}`;
+  vorb = { art: 'laeuft' }; zeichne();
+  try {
+    const da = briefEintrag();
+    if (da) await schreibe(da, { field_9: text });
+    else await graph(EINTRAG.liste + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { Title: 'Einladung: Unterschrift und Verteiler', field_1: 'Einstellung', field_2: 'E-01', field_9: text } }) });
+    vorb = { gut: 'Unterschrift und Verteiler sind gespeichert.' }; await laden();
+  } catch (e) { vorb = { ...eingabe, fehler: vorbFehler(e) }; zeichne(); }
+}
+
+function einladungsbereich(s) {
+  const d = el('div');
+  if (vorb.gut) { const g = el('p', 'box', vorb.gut); g.setAttribute('role', 'status'); d.append(g); }
+  if (vorb.art === 'brief') {
+    const feld = (name, e, k) => { const l = el('label', 'wohin', name); e.value = vorb[k]; e.oninput = () => { vorb[k] = e.value; }; l.append(e); d.append(l); };
+    feld('Unterschrift', el('input'), 'unterschrift'); const t = el('textarea'); t.rows = 8; feld('Verteiler, ein Name je Zeile', t, 'verteiler');
+    const r = el('div', 'row'); r.append(knopf('Speichern', 'p', speichereBrief), knopf('Abbrechen', '', () => { vorb = {}; zeichne(); })); d.append(r); return d;
+  }
+  const fehlt = [!s.zeit && 'die Uhrzeit', !s.ort && 'der Ort'].filter(Boolean);
+  if (fehlt.length) d.append(el('p', 'warnung', `Es ${fehlt.length > 1 ? 'fehlen' : 'fehlt'} noch ${fehlt.join(' und ')}. Eintragen kannst du das auf der Startseite.`));
+  const r = el('div', 'row');
+  if (kannTeilen) r.append(knopf('Einladung teilen', 'p', () => einladungAls('pdf', s, true)));
+  r.append(knopf('Als PDF speichern', kannTeilen ? '' : 'p', () => einladungAls('pdf', s)), knopf('Als Word speichern', '', () => einladungAls('word', s)));
+  const u = el('div', 'links');
+  u.append(knopf('Nur Text kopieren', 'text', async () => { try { await navigator.clipboard.writeText(einladungstext(s)); vorb = { gut: 'Der Text ist kopiert. Du kannst ihn jetzt einfügen.' }; } catch { vorb = { fehler: 'Das Kopieren hat nicht geklappt.' }; } zeichne(); }),
+    knopf('Unterschrift und Verteiler ändern', 'text', () => { const b = briefdaten(); vorb = { art: 'brief', unterschrift: b.unterschrift, verteiler: b.verteiler.join('\n') }; zeichne(); }),
+    knopf('Freigabe zurücknehmen', 'text', () => setzeOrdnung(s, [])));
+  d.append(r, u); return d;
 }
 
 const vorbFehler = e => e.status === 412 ? 'Das wurde gerade von jemand anderem geändert. Bitte schau noch einmal.' : e.status === 403 || e.status === 404 ? 'Dein Konto darf hier nichts ändern. Bitte melde dich bei der Betreuung.' : 'Das hat nicht geklappt. Bitte versuche es noch einmal.';
@@ -349,14 +404,7 @@ function vorbereiten() {
   const fertig = !!topZeilen(s).length;
   if (fertig) {
     const k = el('section', 'ordnung'); k.append(el('h2', '', 'Tagesordnung'), ordnungsliste(topZeilen(s)));
-    if (leitet()) {
-      const r = el('div', 'row');
-      r.append(knopf('Einladung kopieren', 'p', async () => { try { await navigator.clipboard.writeText(einladung(s)); vorb = { gut: 'Die Einladung ist kopiert. Du kannst sie jetzt einfügen.' }; } catch { vorb = { fehler: 'Das Kopieren hat nicht geklappt.' }; } zeichne(); }));
-      if (navigator.share) r.append(knopf('Einladung teilen', '', () => navigator.share({ text: einladung(s) }).catch(() => {})));
-      r.append(knopf('Freigabe zurücknehmen', '', () => setzeOrdnung(s, [])));
-      k.append(r);
-      if (vorb.gut) { const g = el('p', '', vorb.gut); g.setAttribute('role', 'status'); k.append(g); }
-    }
+    if (leitet()) k.append(einladungsbereich(s));
     aus.push(k);
   } else aus.push(el('p', 'm', leitet() ? 'Ordne die Punkte und gib danach die Tagesordnung frei.' : 'Was sollen wir besprechen? Trag deine Punkte ein. Daraus entsteht die Tagesordnung.'));
   aus.push(neubereich('Thema'));
