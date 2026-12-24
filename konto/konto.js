@@ -17,6 +17,8 @@ const speicher = { lies: k => { try { return localStorage.getItem(k); } catch { 
 
 const STATUS = { 'Erledigt': 'erledigt', 'Bin dran': 'in Arbeit' }; // „Brauche Hilfe“ lässt den Status, wie er ist
 let msalApp, konto, punkte = [], geladen = null, tab = 'meine';
+EINTRAG.geraete = EINTRAG.liste.replace(/[^/]+$/, 'a125cec4-92b3-462f-b63e-fe8d2c27dd89');
+EINTRAG.pushSchluessel = 'BJjcCyU-2fDzktCRZoq64ZlvwB4u9NRTVk6RkZ4X9OuNpbOLUoAfH7qFcyulQ3ntzFZyNmZvueDIsW2VI_JnEEM';
 let sitzungen = null, termin = {}; // sitzungen bleibt null, solange die Seite die Sitzungsliste nicht lesen darf
 const meldungen = new Map(); // je Aufgabe: was die Seite gerade dazu anzeigt
 
@@ -266,6 +268,64 @@ const ladeOderSage = () => laden().catch(e => {
   hinweis(e.status === 403 || e.status === 404 ? 'Dein Konto hat noch keinen Zugriff auf die Aufgaben. Bitte melde dich bei der Betreuung.' : 'Die Aufgaben konnten nicht geladen werden. Bitte prüfe dein Internet.', 'Noch einmal versuchen', ladeOderSage);
 });
 
+// Erinnerungen: Das Gerät meldet sich beim Browser an, die Anmeldung steht in der Liste „FSV Push“.
+const pushGeht = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let geraete = null, push = {};
+
+const holeGeraete = async () => (await holeAlle(`${EINTRAG.geraete}/items?$expand=fields($select=Title,Endpunkt)&$top=500`)).map(i => ({ nr: i.id, wer: i.fields.Title, ziel: i.fields.Endpunkt }));
+const abo = async () => (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+
+async function trageEin(a) {
+  const j = a.toJSON(), felder = { Title: konto.name, Endpunkt: a.endpoint, P256dh: j.keys.p256dh, Auth: j.keys.auth }, da = geraete.find(g => g.ziel === a.endpoint);
+  const senden = (url, method, body) => graph(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!da) await senden(`${EINTRAG.geraete}/items`, 'POST', { fields: felder });
+  else if (da.wer !== konto.name) await senden(`${EINTRAG.geraete}/items/${da.nr}/fields`, 'PATCH', felder);
+}
+
+async function pushAn() {
+  push = { art: 'laeuft' }; zeichnePush();
+  try {
+    // Die Erlaubnis muss direkt nach dem Tippen erfragt werden, sonst zeigt das iPhone die Frage nicht.
+    if (await Notification.requestPermission() !== 'granted') { push = {}; zeichnePush(); return; }
+    await navigator.serviceWorker.register('sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    await trageEin(await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: EINTRAG.pushSchluessel }));
+    geraete = await holeGeraete(); push = { an: true };
+  } catch { push = { fehler: 'Das hat nicht geklappt. Bitte versuche es noch einmal.' }; }
+  zeichnePush();
+}
+
+async function pushAus() {
+  push = { an: true, art: 'laeuft' }; zeichnePush();
+  try {
+    geraete = await holeGeraete();
+    const a = await abo(), da = geraete.find(g => g.ziel === a?.endpoint);
+    if (da) await graph(`${EINTRAG.geraete}/items/${da.nr}`, { method: 'DELETE' });
+    await a?.unsubscribe(); geraete = await holeGeraete(); push = {};
+  } catch { push = { an: true, fehler: 'Das hat nicht geklappt. Bitte versuche es noch einmal.' }; }
+  zeichnePush();
+}
+
+function zeichnePush() {
+  const d = $('push'); d.replaceChildren();
+  if (!geraete) return;
+  if (push.art === 'laeuft') { d.append(el('p', '', 'Einen Moment …')); return; }
+  if (push.fehler) { const f = el('p', '', push.fehler); f.setAttribute('role', 'alert'); d.append(f); }
+  if (push.an) d.append(el('p', '', 'Erinnerungen sind auf diesem Gerät eingeschaltet.'), knopf('Erinnerungen ausschalten', '', pushAus));
+  else if (Notification.permission === 'denied') d.append(el('p', '', 'Mitteilungen sind auf diesem Gerät gesperrt. Du kannst sie in den Einstellungen für diese App erlauben.'));
+  else d.append(el('p', '', 'Lass dich sieben Tage vor einer Sitzung oder Fälligkeit erinnern.'), knopf('Erinnerungen einschalten', '', pushAn));
+}
+
+async function pushStart() {
+  if (!pushGeht) return;
+  try {
+    geraete = await holeGeraete();
+    const a = Notification.permission === 'granted' ? await abo() : null;
+    if (a) { await trageEin(a); push = { an: true }; }
+  } catch { if (!geraete) return; }
+  zeichnePush();
+}
+
 // Als App auf das Gerät holen: Chrome und Edge melden sich selbst, auf dem iPhone geht es nur von Hand.
 addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
@@ -288,6 +348,7 @@ async function start() {
   if (!konto) { hinweis('Bitte melde dich einmal mit deinem Vereinskonto an.', 'Anmelden', () => msalApp.loginRedirect({ scopes: RECHTE, ...(mail ? { loginHint: mail } : {}) })); return; }
   speicher.setze('fsv-mail', konto.username);
   await ladeOderSage();
+  pushStart();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !termin.art && !sammel.art && ![...eben.values(), ...meldungen.values()].some(x => ['laeuft', 'hilfe'].includes(x.art))) ladeOderSage(); });
 }
 start().catch(() => hinweis('Die Anmeldung hat nicht geklappt. Bitte versuche es noch einmal.', 'Noch einmal versuchen', () => location.reload()));
