@@ -29,6 +29,13 @@ jobs:
           tar xzf azure-msal-browser-5.32.0.tgz package/lib/msal-browser.min.js
           echo "7c49e3efe30a23e50e0ba65398db27f32a06ecb25ef3ddb83fa9c139bc23f143  package/lib/msal-browser.min.js" | sha256sum -c
           cp package/lib/msal-browser.min.js seite/konto/
+      # Schrift Barlow Condensed (SIL Open Font License), feste Fassung mit geprüfter Summe
+      - run: |
+          npm pack @fontsource/barlow-condensed@5.2.8 --silent
+          tar xzf fontsource-barlow-condensed-5.2.8.tgz package/files/barlow-condensed-latin-800-italic.woff2 package/LICENSE
+          echo "59b48100622b2dea5b10bbf9e98d02eecf20ea8ae000821877f2d470ec16ee55  package/files/barlow-condensed-latin-800-italic.woff2" | sha256sum -c
+          cp package/files/barlow-condensed-latin-800-italic.woff2 seite/konto/trikot.woff2
+          cp package/LICENSE seite/konto/trikot-LIZENZ.txt
       - if: github.event_name == 'repository_dispatch'
         run: node verschluesseln.mjs seite
       - if: github.event_name == 'push'
